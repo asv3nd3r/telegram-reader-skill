@@ -280,12 +280,12 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
     if (limit) {
       const item={url:permalink};
       content(n,item,opt.links);
-      if (opt.meta) {
-        const {date,reactions}=metrics(n);
-        Object.assign(item,{author:oneLabel(n,'tgme_widget_message_author_name'),date,reactions});
-      }
-      if (opt.save && !opt.meta) item.date=dates[0] && find(dates[0],c=>c.tag==='time')[0]?.a.datetime || null;
-      if (opt.threads || opt.meta || opt.save) {
+      const full=opt.meta && !opt.fields;
+      if (full || opt.fields?.includes('author')) item.author=oneLabel(n,'tgme_widget_message_author_name');
+      if (full || opt.save || opt.fields?.includes('date'))
+        item.date=dates[0] && find(dates[0],c=>c.tag==='time')[0]?.a.datetime || null;
+      if (full || opt.fields?.includes('reactions')) item.reactions=metrics(n).reactions;
+      if (opt.threads || full || opt.save) {
         const ids=by(n,'tgme_widget_message_bubble').flatMap(b=>b.replyIds || []);
         if (ids.length) item.replyTo=ids.length===1 && ID.test(ids[0]) && BigInt(ids[0])<BigInt(id) ? ids[0] : '?';
       }
@@ -436,14 +436,150 @@ function selectComments(comments,{focus,top,threads}) {
   return {comments:{...comments,...selection,scanned:all.length,loaded:items.length,items},roots};
 }
 
+// Fields select metadata only. Keep IDs, text provenance and coverage intact.
+const postFields=['date','views','reactions','signature','forwardedFrom'];
+const commentFields=['author','date','reactions'];
+function project(row,fields,keys) {
+  if (fields) for (const k of keys) if (!fields.includes(k)) delete row[k];
+}
+function table(posts,opt) {
+  const keys=opt.fields || postFields.slice(0,3);
+  const counts=posts.some(p=>p.comments);
+  const reasons=posts.some(p=>p.comments?.reason);
+  const service=posts.some(p=>p.service);
+  const urlPrefix=posts.length?posts[0].url.slice(0,posts[0].url.lastIndexOf('/')+1):'https://t.me/'+opt.channel+'/';
+  const fields=['id',...keys];
+  if (service) fields.push('service');
+  if (counts) fields.push('commentStatus','commentTotal');
+  if (reasons) fields.push('reason');
+  const rows=posts.map(p=>{
+    const row=[p.url.split('/').pop()];
+    for (const k of keys) {
+      if (k!=='reactions') row.push(p[k]??null);
+      else row.push(p.reactions?.map(r=>[r.emoji,r.count,...(r.type?[r.type]:[]),
+        ...(r.type==='custom'?[r.customId]:[])])??null);
+    }
+    if (service) row.push(!!p.service);
+    if (counts) row.push(p.comments.status,p.comments.total);
+    if (reasons) row.push(p.comments.reason??null);
+    return row;
+  });
+  return {urlPrefix,fields,...(keys.includes('reactions')?{reactionFields:['emoji','count','type?','customId?']}:{}),rows};
+}
+
+// Only parse unambiguous public counter strings. Rounded displays stay labelled.
+function numeric(s) {
+  if (typeof s!=='string') return null;
+  const match=/^(\d+(?:[.,]\d{1,2})?)\s*([KMBКМ]|тыс\.?|млн)$/iu.exec(s);
+  if (match) {
+    const scale=/^[kк]|^тыс/iu.test(match[2])?1e3:/^b$/i.test(match[2])?1e9:1e6;
+    const n=Math.round(Number(match[1].replace(',','.'))*scale);
+    return Number.isSafeInteger(n)?{n,rounded:true}:null;
+  }
+  if (!/^(?:\d+|\d{1,3}([ ,.\u202f])\d{3}(?:\1\d{3})*)$/.test(s)) return null;
+  const n=Number(s.replace(/\D/g,''));
+  return Number.isSafeInteger(n)?{n,rounded:false}:null;
+}
+function sumCounts(values) {
+  if (!values.length || values.some(x=>!x)) return null;
+  const n=values.reduce((total,x)=>total+x.n,0);
+  if (!Number.isSafeInteger(n)) fail('Counter total exceeds safe precision.');
+  return {n,rounded:values.some(x=>x.rounded)};
+}
+function summarize(posts) {
+  const rows=posts.filter(p=>!p.service);
+  const result={posts:rows.length,excludedService:posts.length-rows.length};
+  function metric(read) {
+    const data=rows.map(p=>({url:p.url,value:read(p)})).filter(x=>x.value)
+      .sort((a,b)=>b.value.n-a.value.n);
+    const known=data.length, mid=Math.floor(known/2);
+    const total=sumCounts(data.map(x=>x.value));
+    const median=!known?null:known%2?data[mid].value.n:(data[mid-1].value.n+data[mid].value.n)/2;
+    return {known,unknown:rows.length-known,rounded:data.filter(x=>x.value.rounded).length,
+      sum:total?.n??null,median,top:known?{url:data[0].url,value:data[0].value.n}:null};
+  }
+  const reactions=paid=>metric(p=>sumCounts((p.reactions||[])
+    .filter(x=>(x.type==='stars')===paid).map(x=>numeric(x.count))));
+  result.views=metric(p=>numeric(p.views));
+  result.reactions=reactions(false);
+  if (rows.some(p=>p.reactions?.some(x=>x.type==='stars'))) result.stars=reactions(true);
+  if (posts.some(p=>p.comments)) {
+    result.comments=metric(p=>p.comments?.status==='count'?numeric(p.comments.total):null);
+    const failures=posts.filter(p=>['error','skipped'].includes(p.comments?.status));
+    if (failures.length) result.commentErrors=failures.map(p=>[p.url,p.comments.status,p.comments.reason]);
+  }
+  return result;
+}
+
+// Never cut JSON strings or detach children from a branch to meet a byte cap.
+// Limit whole records in their original order. Include the CLI's trailing LF.
+function bounded(data,cap) {
+  const bytes=x=>Buffer.byteLength(JSON.stringify(x))+1;
+  if (!cap || bytes(data)<=cap) return data;
+  const c=data.posts?.[0]?.comments;
+  const key=c && ['threads','rows','items'].find(k=>Array.isArray(c[k]));
+  const group=key ? c[key] : data.rows || data.index || data.posts;
+  const notice={status:'partial',reason:'max_bytes',maxBytes:cap};
+  const unit=key || (data.index?'branches':data.rows?'rows':'posts');
+  if (!group?.length) return notice;
+  function head(n) {
+    const out={...data,output:{...notice,returned:n,available:group.length,unit}};
+    const slice=group.slice(0,n);
+    if (!key) {
+      if (data.index) out.index=slice;
+      else if (data.rows) out.rows=slice;
+      else out.posts=slice;
+      return out;
+    }
+    const selected={...c,[key]:slice,status:'partial'};
+    const ids=new Set();
+    if (key==='threads') {
+      const stack=slice.slice();
+      while (stack.length) {
+        const item=stack.pop();
+        if (Array.isArray(item)) stack.push(...item);
+        else ids.add(item.match(/^\d+/)[0]);
+      }
+    } else for (const item of slice) ids.add(key==='rows'?item[0]:idOf(item));
+    selected.loaded=ids.size;
+    if (c.threadSizes) selected.threadSizes=c.threadSizes.slice(0,n);
+    if (c.matchIds) selected.matchIds=c.matchIds.filter(id=>ids.has(id));
+    for (const k of ['details','outside']) if (c[k])
+      selected[k]=Object.fromEntries(Object.entries(c[k]).filter(([id])=>ids.has(id)));
+    out.posts=[{...data.posts[0],comments:selected}];
+    return out;
+  }
+  let lo=1,hi=group.length-1,best={...notice,returned:0,available:group.length,unit};
+  while (lo<=hi) {
+    const mid=Math.floor((lo+hi)/2),candidate=head(mid);
+    if (bytes(candidate)<=cap) {best=candidate;lo=mid+1;}
+    else hi=mid-1;
+  }
+  return best;
+}
+
+function present(data,opt) {
+  if (data.posts) {
+    const {posts,...info}=data;
+    for (const post of posts) project(post,opt.fields,postFields);
+    if (opt.table) data={...info,...table(posts,opt)};
+    if (opt.summary) data={...info,summary:summarize(posts)};
+  }
+  return bounded(data,opt.maxBytes);
+}
+
 function organize(comments,url,opt) {
   if (!comments.items) return comments;
   let roots;
   if (opt.focus || opt.top) ({comments,roots}=selectComments(comments,opt));
+  if (opt.fields) for (const row of comments.items) {
+    project(row,opt.fields,commentFields);
+    if (!opt.threads) delete row.replyTo;
+  }
   if (!opt.threads && !opt.compact) return comments;
   const {items,...summary}=comments;
   const out={...summary,linkPrefix:url+'?comment='};
-  if (opt.links || opt.meta) {
+  if (opt.links || opt.meta || opt.fields) {
     for (const item of items) {
       const {url,text,media,...detail}=item;
       if (opt.threads) delete detail.replyTo;
@@ -558,6 +694,11 @@ function replay(opt) {
   const {source,savedAt,scope,posts,warning,meta,links}=readSnapshot(opt.from);
   const info={source,savedAt,scope};
   if (warning) info.warning=warning;
+  if (scope==='comments' && (opt.table || opt.summary)) fail('Post reports require a posts-only snapshot.');
+  if (scope==='posts' && opt.fields?.includes('author')) fail('Author requires a discussion.');
+  if (opt.table) opt.channel=target(source).channel;
+  if (opt.fields && scope==='comments' && opt.fields.some(k=>k==='author'||k==='reactions') && !meta)
+    fail('Requested comment fields were not saved.');
   if ((opt.meta && !meta) || (opt.links && !links)) fail('Requested fields were not saved. Use only available fields.');
   const select=query(opt);
   const feed=scope==='posts' ? select(posts) : null;
@@ -602,7 +743,7 @@ function replay(opt) {
   for (const row of c.items) {
     if (!opt.links) delete row.links;
     if (!opt.meta) {
-      delete row.author;delete row.reactions;delete row.date;
+      if (!opt.fields) {delete row.author;delete row.reactions;delete row.date;}
       if (!opt.threads) delete row.replyTo;
     }
   }
@@ -613,11 +754,16 @@ function replay(opt) {
 const usage = 'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--before ID]\n'+
   '  [--stats | --stats-only] [--links] [--meta] [--comment-count | --comments N|all]\n'+
   '  [--compact] [--threads | --thread ID | --top-threads N] [--html FILE [--widget FILE]]\n'+
+  '  [--table | --summary] [--fields FIELD,...] [--max-bytes N] also work on saved posts.\n'+
   '  [--save NEW_FILE] stores the scanned posts or discussion and prints a receipt.\n'+
   'node read.cjs --from FILE [--search TEXT] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--tz ZONE]\n'+
   '  [--threads | --compact | --index N | --thread ID | --top-threads N] [--links] [--meta]\n'+
   'Filters apply to saved comments if present, otherwise posts. Dates are inclusive, default UTC.\n'+
   'Also accepts @CHANNEL. N = 1..2000. All stops at 2000 replies or 100 widget pages.\n'+
+  '--table gives post counters as rows. --summary aggregates visible values. Both skip post text.\n'+
+  '--comment-count checks up to 5 posts, or 20 with --table or --summary.\n'+
+  '--fields selects date,views,reactions,signature,forwardedFrom,author (comments only).\n'+
+  '--max-bytes N limits JSON including newline to N UTF-8 bytes (256..33554432). Check output and reason.\n'+
   '--links returns body links. --meta adds post metrics, signatures, forwards and comment authors, dates and reactions.\n'+
   '?comment=ID selects one reply. Add --threads for descendants. --thread ID does both.\n'+
   '--top-threads N shows up to 100 largest discussions with replies within --comments N|all.\n'+
@@ -625,6 +771,7 @@ const usage = 'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--
 function options(args) {
   const boolean = {type:'boolean'}, string = {type:'string'};
   const {values:v,positionals,tokens} = parseArgs({args,allowPositionals:true,tokens:true,options:{
+    table:boolean,summary:boolean,fields:string,'max-bytes':string,
     limit:string, stats:boolean, 'stats-only':boolean, 'comment-count':boolean,
     comments:string, compact:boolean, threads:boolean, thread:string, before:string, 'top-threads':string,
     links:boolean, meta:boolean, html:string, widget:string, save:string, from:string,
@@ -641,6 +788,23 @@ function options(args) {
   const top=v['top-threads']===undefined ? null : number(v['top-threads'],100);
   const focus=link.focus || v.thread, threads=Boolean(v.threads || v.thread || top);
   if (focus && (v['comment-count'] || top)) fail('A specific comment cannot be combined with a ranking or count.');
+  const fields=v.fields?.split(',');
+  const report=v.table || v.summary;
+  const numericCap=v['max-bytes'];
+  const maxBytes=numericCap===undefined?undefined:Number(numericCap);
+  if (numericCap!==undefined && (!/^\d{1,8}$/.test(numericCap) || maxBytes<256 || maxBytes>SNAP_MAX))
+    fail('Expected --max-bytes 256..33554432.');
+  if (fields && (v.meta || v.save || v.index || new Set(fields).size!==fields.length ||
+      fields.some(k=>!postFields.includes(k) && !commentFields.includes(k))))
+    fail('Select distinct metadata with --fields. Omit --meta, --save and --index.');
+  if (fields?.includes('author') && (report || (!offline && !focus && v.comments===undefined)))
+    fail('Author requires a discussion.');
+  if ((v.table && v.summary) || (v.summary && fields) || (maxBytes && v.save) ||
+      (report && (v.meta || v.save || focus || threads || v.compact || v.links || v.index || v.comments!==undefined)))
+    fail('Use one post report with optional --comment-count. Omit discussion, link, metadata and save modes.');
+  const extra=fields?.some(k=>k==='signature'||k==='forwardedFrom');
+  const display={fields,table:v.table,summary:v.summary,maxBytes,
+    only:v['stats-only']||report,stats:v.stats||!!fields||!!v.save,meta:v.meta||extra};
   const filter=['search','since','until'].some(key=>v[key]!==undefined);
   if (offline) {
     const index=v.index===undefined ? null : number(v.index,100);
@@ -648,7 +812,7 @@ function options(args) {
       fail('--from reads a snapshot alone. Omit URL and download options.');
     if ((filter && (focus || top || index)) || (index && (threads || v.compact)) ||
         (v.tz!==undefined && v.since===undefined && v.until===undefined)) fail(usage);
-    return {...v,index,focus,top,threads,filter,only:v['stats-only']};
+    return {...v,index,focus,top,threads,filter,...display};
   }
   if (filter || v.tz!==undefined || v.index!==undefined) fail('Local filters require --from FILE.');
   if (v.save!==undefined) {
@@ -661,11 +825,12 @@ function options(args) {
     focus ? MAX_COMMENTS : v['comment-count'] ? 0 : null;
   if (comments && !link.id) fail('Request comment text for one post at a time.');
   if ((v.compact || threads) && !comments) fail('Comment formatting requires --comments N or --comments all.');
-  if (comments === 0 && !link.id && limit > 5) fail('Limit comment counts to five posts.');
+  if (comments === 0 && !link.id && limit > (report?20:5))
+    fail('Limit comment counts to five posts or use --table or --summary for up to 20.');
   if ((v.html !== undefined && !v.html) || (v.widget !== undefined && !v.widget)) fail(usage);
   if (v.widget && (!v.html || !link.id || comments === null)) fail('--widget requires --html, one post and a comment option.');
   if (v.html && comments !== null && !v.widget) fail('Offline comments require a saved --widget file.');
-  return {...link,limit:link.id?1:limit,before:v.before,save:v.save,stats:v.stats||!!v.save,only:v['stats-only'],links:v.links,meta:v.meta,
+  return {...link,limit:link.id?1:limit,before:v.before,save:v.save,links:v.links,...display,
     comments,focus,top,compact:v.compact,threads,html:v.html,widget:v.widget};
 }
 
@@ -703,7 +868,7 @@ async function download(url,fields) {
 
 async function run(args,get=download) {
   const opt = options(args);
-  if (opt.from) return replay(opt);
+  if (opt.from) return present(replay(opt),opt);
   const base = 'https://t.me/s/'+opt.channel+(opt.id?'/'+opt.id:'');
   const posts = [];
   let before=opt.before,warning,stopped=false;
@@ -763,7 +928,7 @@ async function run(args,get=download) {
     if (missing.length>5) warn('Public description checks are limited to five posts per run.');
   }
   const data={posts,...(warning ? {warning} : {})};
-  return opt.save ? saveSnapshot(data,opt) : data;
+  return opt.save ? saveSnapshot(data,opt) : present(data,opt);
 }
 module.exports = {target,extract,discussion,organize,run};
 if (require.main === module) {

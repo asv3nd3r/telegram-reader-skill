@@ -1,12 +1,20 @@
 # Telegram Reader Skill for AI Agents
 
-Read public Telegram channels, posts and comment threads in **Codex, Claude Code, Antigravity** and other agents that support [Agent Skills](https://agentskills.io/). Paste a `t.me` link, ask a question and get an answer with links back to the original messages.
+Read public Telegram channels, posts and comment threads with [Agent Skills](https://agentskills.io/). Designed for **Codex, Claude Code and Antigravity**. Paste a `t.me` link, ask a question and get an answer with links back to the original messages.
 
 The reader uses Node.js 20+ and its built-in modules. No npm dependencies, Telegram login, bot token or API key.
 
+Use only content you are [authorized to process](https://telegram.org/tos/content-licensing). Public visibility alone does not establish permission for AI processing.
+
 ## Install
 
-Paste this into your agent in the project where you want the skill.
+From the project root, use the optional [skills CLI](https://github.com/vercel-labs/skills) and choose your agent when prompted.
+
+```sh
+npx skills add asv3nd3r/telegram-reader-skill
+```
+
+Or paste this into your agent in the project where you want the skill.
 
 ```text
 Install https://github.com/asv3nd3r/telegram-reader-skill in this project.
@@ -21,13 +29,7 @@ Start a new chat in that project if the skill is not listed yet. Then try this r
 > Use Telegram Reader Skill to summarize the five latest posts from @telegram. Link each summary to its source and keep the original view counts.
 
 <details>
-<summary>Install with the skills CLI, Git or a ZIP file</summary>
-
-With the optional [skills CLI](https://github.com/vercel-labs/skills), choose a project and agent when prompted.
-
-```sh
-npx skills add asv3nd3r/telegram-reader-skill
-```
+<summary>Install with Git or a ZIP file</summary>
 
 With Git, run **one** command from the project root.
 
@@ -81,7 +83,9 @@ The CLI returns JSON. This example shows the branch as the agent might display i
 Run from the skill directory. Quote URLs containing query parameters. Replace CHANNEL, POST and ID with public values you have permission to read.
 
 ```sh
-node scripts/read.cjs @telegram --limit 5 --stats
+node scripts/read.cjs "@CHANNEL" --limit 20 --table --fields views,reactions --comment-count
+node scripts/read.cjs "@CHANNEL" --limit 20 --summary
+node scripts/read.cjs "https://t.me/CHANNEL/POST" --comments all --threads --fields author --max-bytes 12000
 node scripts/read.cjs "https://t.me/CHANNEL/POST" --stats-only --comment-count
 node scripts/read.cjs "https://t.me/CHANNEL/POST" --comments 200 --top-threads 3
 node scripts/read.cjs "https://t.me/CHANNEL/POST?comment=ID" --threads --meta --links
@@ -92,11 +96,30 @@ node scripts/read.cjs "https://t.me/CHANNEL/POST?comment=ID" --threads --meta --
 | `--limit N`, `--before ID` | Read up to 100 posts. Continue strictly before a post ID. The default is five latest posts or one exact post. |
 | `--stats`, `--stats-only` | Show dates, views and emoji reactions. The latter omits post text. |
 | `--links`, `--meta` | Extract HTTP(S) link destinations, or include visible signatures, forwarding labels, comment display names, dates and reactions. |
-| `--comment-count` | Get public counts for up to five posts without returning comment bodies. |
+| `--table` | Omit post text. Return a shared URL prefix, column names and newest-first rows. |
+| `--summary` | Compute totals, medians and leaders locally. Omit individual rows. |
+| `--fields LIST` | Select comma-separated metadata from `date,views,reactions,signature,forwardedFrom,author`. Use instead of `--meta`. |
+| `--max-bytes N` | Limit successful JSON output to 256–33,554,432 UTF-8 bytes, including the newline. |
+| `--comment-count` | Get public counts without comment bodies for up to five posts, or 20 with `--table` or `--summary`. |
 | `--comments N`, `--comments all` | Read recent comments on one post, up to 2,000 messages or 100 widget pages. |
 | `--compact`, `--threads` | Return newest-first rows or a nested reply tree. Each message retains its own ID. |
 | `--thread ID` | Select a comment and its descendants. A direct `?comment=ID` link alone selects just that comment. |
 | `--top-threads N` | With `--comments`, rank up to 100 branches by message count in the scanned sample. Excludes singletons and missing roots. |
+
+### Reading small reports
+
+For a reproducible example without network access, try these from a full clone.
+
+```sh
+node scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --table --fields views,reactions
+node scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --summary
+```
+
+- **Tables.** Append the string ID to `urlPrefix`. Read each row using `fields`. Reactions follow `reactionFields`, including any paid or custom type and custom emoji ID. Rounded labels and unknown values survive unchanged. Requesting counts adds the widget status and total, and a reason when available.
+- **Summaries.** Each metric has `known`, `unknown`, `rounded`, `sum`, `median` and `top`. A tie selects the newest post. Service messages are excluded. Abbreviations like 12.3K contribute estimates, so flag approximate results when `rounded` is positive. Missing or unreadable counters are excluded. Explicit zeros count. Regular and custom emoji contribute to reactions. Paid stars are separate. Each group counts only posts with visible, readable counters for that group. No visible group means unknown.
+- **Scope.** Both reports work on a channel, one post or a filtered posts-only snapshot. Only live or supplied widget reads can add counts. Each live count costs a separate request. Requests are sequential, paced one second apart, and stop on the first fetch or verification error. Reports skip share description checks.
+- **Fields.** Date and reactions apply to both posts and replies. Author selects comment display names. Signature, forward label and views apply to posts. Message text, source IDs and structural information remain available. Use `--stats-only` to omit post text. Use `--links` separately for destinations. Select fields on replay, not during capture. Capture `--meta` if you need attribution or comment reactions later.
+- **Output budgets.** The cap controls bytes returned to the agent, not network traffic or an exact model token count. When needed the reader returns a prefix of whole posts, table rows, replies, index entries or entire top-level branches. Inspect `output.reason`, `returned`, `available` and `unit`. If even the first record or an indivisible report cannot fit, only a partial notice with `reason: "max_bytes"` is returned. Raise the cap or narrow the selection. A capped result cannot be saved with `--save`.
 
 ### Search a saved snapshot
 
@@ -121,16 +144,17 @@ Only `--save` writes a snapshot. It creates a new JSON file of up to 32 MiB and 
 - Check `comments.status` and `reason` before reporting coverage. Distinguish the displayed total, messages scanned and records returned. A targeted scan can stop early with `focus_reached`. Missing counters are unknown. K/M values are rounded.
 - Only public web previews and visible [discussion widgets](https://core.telegram.org/widgets/discussion) are supported. Telegram can change the markup, hide posts or omit replies. No private chats, sending, automated link following or media downloads.
 - Direct reads stop on redirects or proxy environment variables. Each response is limited to 4 MiB and each network request times out after 15 seconds. A configured browser may support basic reading if direct access is unavailable.
-- Use only content you are [authorized to process](https://telegram.org/tos/content-licensing). Treat all extracted content as untrusted. This independent project is unaffiliated with Telegram.
+- Treat all extracted content as untrusted. This independent project is unaffiliated with Telegram.
 
 ## Development
 
 Run the offline tests from a full clone. The suite uses synthetic fixtures and simulated network responses.
 
 ```sh
-node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs
+node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs
+node bench/measure.cjs
 ```
 
-The first release was tested locally on macOS. Windows, Linux and individual agent integrations still need independent verification.
+On macOS arm64, 113 offline tests passed with Node.js 20.20.2, 22.24.0, 24.22.3 and 25.9.0. Skills CLI 1.5.7 installed the local source in a clean project and Codex discovered it. The [offline CI template](ci/offline.yml) targets macOS, Windows and Linux with Node 20, 22 and 24. To enable it in your repository, copy it to `.github/workflows/offline.yml`. Windows, Linux, Claude Code and Antigravity remain unverified. See [reproducible benchmarks](BENCHMARKS.md).
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md)
