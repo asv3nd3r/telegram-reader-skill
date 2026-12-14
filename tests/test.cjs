@@ -278,3 +278,33 @@ test('Handle and before cursor are normalized once and exclude the anchor',async
     await assert.rejects(run(a,async()=>{attempts++;return feed}))
   assert.equal(attempts,0)
 })
+
+const emptyNotice='<div class="tme_no_messages_found">Be the first to add a comment</div>'
+const emptyWidget=widget(emptyNotice).replace('19 comments','Comments')+poll.replace('35','')
+test('Verified first-comment invitation means zero for counts, lists and threads',async()=>{
+  assert.deepEqual(discussion(emptyWidget,base,0),{status:'count',total:'0'})
+  assert.deepEqual(discussion(emptyWidget,base,5),{status:'complete',total:'0',items:[]})
+  let calls=0
+  const r=await run([base,'--comments','all','--threads'],async()=>++calls===1?post('x','42','sample_feed'):emptyWidget)
+  assert.equal(calls,2)
+  const {status,total,loaded,threads}=r.posts[0].comments
+  assert.deepEqual({status,total,loaded,threads},{status:'complete',total:'0',loaded:0,threads:[]})
+})
+test('Ambiguous, disabled and unverified discussions never imply zero',()=>{
+  for (const html of [
+    emptyWidget.replace('Be the first to add a comment','Discussion is not available at the moment.'),
+    emptyWidget.replace('Be the first to add a comment',''),
+    emptyWidget.replace('js-new_message_form','disabled'),
+    emptyWidget.replace(base,base+'1'),emptyWidget.replace('<a href=', '<a data-href='),
+    emptyWidget.replace('data-after=""','data-before="30"'),emptyWidget+poll,
+    emptyWidget.replace('autoload hide',''),emptyWidget.replace('Comments','Loading'),
+    emptyWidget.replace(emptyNotice,emptyNotice+emptyNotice),emptyWidget.replace('</form>',''),
+    emptyWidget+'<div data-post-id="12"></div>'
+  ]) noDiscussion(()=>discussion(html,base,0))
+  noDiscussion(()=>discussion(emptyWidget,base,0,null,true))
+})
+test('An invitation cannot override a visible count or existing replies',()=>{
+  assert.equal(discussion(widget(emptyNotice,'7'),base,0).total,'7')
+  assert.equal(discussion(emptyWidget+comments,base,0).total,null)
+  assert.equal(discussion(emptyWidget+comments,base,2).items.length,2)
+})

@@ -142,3 +142,28 @@ test('Explicit save never persists unrequested identity details or falls back to
   await assert.rejects(replay('--search','x','--index','3'))
   await assert.rejects(offline([url,'--save',file]))
 })
+
+test('An empty discussion and a verified share description survive offline replay',async t=>{
+  const {file,replay,offline}=setup(t)
+  const unsupported='<div data-post="sample_feed/42"><div class="message_media_not_supported"></div></div>'
+  const local=path.join(path.dirname(file),'post.html')
+  fs.writeFileSync(local,unsupported)
+  assert.equal((await offline([url,'--html',local])).posts[0].text,'')
+  const empty='<div class="tgme_post_discussion_header_wrap"><span class="js-header">Comments</span>'+
+    '<a href="'+url+'">this post</a></div><div class="tme_no_messages_found">Be the first to add a comment</div>'+
+    '<form class="js-new_message_form"></form>'
+  const card='<head><meta property="al:android:url" content="tg://resolve?domain=sample_feed&amp;post=42">'+
+    '<meta property="og:description" content="Short preview"></head>'
+  const receipt=await run([url,'--comments','all','--save',file],async u=>
+    u===url ? card : u.includes('?embed=') ? empty : unsupported)
+  assert.equal(receipt.commentCount,0)
+  assert.equal(receipt.status,'complete')
+  const [row]=(await replay('--threads')).posts
+  assert.equal(row.textSource,'og:description')
+  assert.equal(row.text,'Short preview')
+  assert.deepEqual(row.comments.threads,[])
+  const [stats]=(await replay('--stats-only')).posts
+  assert.equal(stats.textSource,undefined)
+  assert.equal(stats.text,undefined)
+  assert.equal(stats.comments.total,'0')
+})

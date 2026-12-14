@@ -203,6 +203,8 @@ function extract(html,{channel,id,before,limit=5,stats=false,only=false,links=fa
     if (!n.closed) fail('Incomplete post in preview.');
     const row = {url:'https://t.me/'+n.a['data-post']};
     if (!only || links) content(n,row,links,only);
+    if (row.text==='' && by(n,'message_media_not_supported').length && !has(n,'roundvideo_media'))
+      row.textSource='unsupported';
     if (stats || only || meta) Object.assign(row,metrics(n));
     if (meta) {
       row.signature=oneLabel(n,'tgme_widget_message_from_author');
@@ -210,6 +212,23 @@ function extract(html,{channel,id,before,limit=5,stats=false,only=false,links=fa
     }
     return row;
   })));
+}
+
+// The public share card may contain a shortened description. Check its app
+// links against the exact post. Never use these fields as fetch destinations.
+function description(html,url) {
+  const heads=find(tree(html),n=>n.tag==='head');
+  if (heads.length!==1 || !heads[0].closed) return '';
+  const tags=find(heads[0],n=>n.tag==='meta');
+  const fields=key=>tags.filter(n=>n.a.property===key).map(n=>n.a.content?.trim() || '');
+  const {channel,id}=target(url);
+  const expected='tg://resolve?domain='+channel.toLowerCase()+'&post='+id;
+  const app=[...fields('al:ios:url'),...fields('al:android:url')];
+  if (!app.length || app.some(x=>x.toLowerCase()!==expected) ||
+      fields('og:url').some(x=>x.toLowerCase()!==url.toLowerCase())) return '';
+  const values=fields('og:description');
+  if (values.length!==1 || /^You can (?:view and join|contact)\b/i.test(values[0])) return '';
+  return values[0];
 }
 
 // Parse both the public embed and its older HTML fragments without running scripts.
@@ -224,7 +243,9 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
   const none = {status:'unavailable',total:null};
   const headers = by(root,'tgme_post_discussion_header_wrap');
   const messages = find(root,c=>has(c,'js-widget_message') && 'data-post-id' in c.a);
-  if (by(root,'tme_no_messages_found').length && !by(root,'js-new_message_form').length) return none;
+  const notices=by(root,'tme_no_messages_found');
+  const forms=by(root,'js-new_message_form');
+  if (notices.length && !forms.length) return none;
   const header = headers[0];
   // Telegram puts a Widgets documentation logo next to the post link.
   // Exclude that one link only. Still verify every other link and comment ID.
@@ -236,6 +257,18 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
   const label = counts.length===1 ? text(counts[0]) : '';
   const shown = /^(\d(?:[\d.,\u202f ]*\d)?(?:\s*[KMBКМ])?)(?=\s|$)/iu.exec(label);
   const total = shown ? shown[1] : null;
+  const controls = by(root,'js-messages_more');
+  if (!messages.length && total==null) {
+    // Both disabled and empty discussions use the same CSS class. A hidden
+    // poll with an empty data-after waits for the very first comment.
+    if (fragment || !header?.closed || links.length!==1 || label!=='Comments' ||
+        notices.length!==1 || !notices[0].closed || text(notices[0])!=='Be the first to add a comment' ||
+        forms.length!==1 || forms[0].tag!=='form' || !forms[0].closed ||
+        find(root,n=>'data-post-id' in n.a).length || controls.length>1 ||
+        controls.some(c=>!has(c,'hide') || !has(c,'autoload') || c.a['data-after']!=='' || 'data-before' in c.a))
+      return none;
+    return limit ? {status:'complete',total:'0',items:[]} : {status:'count',total:'0'};
+  }
   const rows = new Map();
   for (const n of messages) {
     const id = n.a['data-post-id'];
@@ -266,12 +299,11 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
       rows.set(id,item);
     }
   }
-  if (!messages.length && (!links.length || total == null)) return none;
+  if (!messages.length && !links.length) return none;
   if (total==='0' && messages.length) fail('Contradictory comment total.');
   if (!limit) return {status:total==null?'unknown':'count',total};
   const items = [...rows.keys()].sort(newest).slice(0,limit).map(k=>rows.get(k));
   // A hidden data-after poll for future messages can exist on a complete page.
-  const controls = by(root,'js-messages_more');
   const unresolved = controls.some(c=>
     !(has(c,'hide') && has(c,'autoload') && c.a['data-after']) &&
     (!c.a['data-before'] || c.a['data-after']));
@@ -476,6 +508,8 @@ function readSnapshot(file) {
   let last;
   for (const post of doc.posts) {
     check(typeof post?.url==='string' && typeof post.text==='string');
+    if (post.textSource!==undefined)
+      check(post.textSource===(post.text ? 'og:description' : 'unsupported'));
     const {channel,id,focus}=target(post.url);
     check(id && !focus && post.url==='https://t.me/'+channel+'/'+id && channel.toLowerCase()===source.channel.toLowerCase() &&
       (!source.id || source.id===id) && (!last || BigInt(last)>BigInt(id)));
@@ -528,6 +562,7 @@ function replay(opt) {
   const select=query(opt);
   const feed=scope==='posts' ? select(posts) : null;
   for (const post of posts) {
+    if (opt.only) delete post.textSource;
     if (!opt.meta) {delete post.signature;delete post.forwardedFrom;}
     if (!opt.links) delete post.links;
     if (!opt.stats && !opt.only && !opt.meta) {
@@ -707,6 +742,25 @@ async function run(args,get=download) {
         stopped = true;
       }
     }
+  }
+  if (!opt.html && !opt.only && !stopped) {
+    const missing=posts.filter(row=>row.textSource==='unsupported');
+    const warn=message=>{warning=warning ? warning+' '+message : message;};
+    for (const row of missing.slice(0,5)) {
+      try {
+        if (get===download && (row!==missing[0] || opt.comments!==null))
+          await new Promise(resolve=>setTimeout(resolve,500));
+        const value=description(await get(row.url),row.url);
+        if (value) {
+          row.text=value;
+          row.textSource='og:description';
+        }
+      } catch {
+        warn('Could not read the public description for '+row.url+'. Stopped description checks.');
+        break;
+      }
+    }
+    if (missing.length>5) warn('Public description checks are limited to five posts per run.');
   }
   const data={posts,...(warning ? {warning} : {})};
   return opt.save ? saveSnapshot(data,opt) : data;

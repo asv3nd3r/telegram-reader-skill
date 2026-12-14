@@ -18,4 +18,4 @@ Only when the user wants a saved copy, add `--save NEW_FILE` to the initial read
 
 If Node is missing or a proxy is required, try a configured browser for basic online reading. Verify the permalink. Stop on login or restrictions. No installs.
 
-Answer in the user's language with links. Preserve paragraphs, rounded counters and reaction types. Flag invisible text and unknown metrics. Distinguish total, scanned and returned counts. Report partial coverage and errors using `status` and `reason`.
+Answer in the user's language with links. Preserve paragraphs, rounded counters and reaction types. Label `textSource: "og:description"` as a possibly shortened preview. Flag missing text and unknown metrics. Never count a null total as zero. Distinguish total, scanned and returned counts. Report partial coverage and errors using `warning`, `status` and `reason`.

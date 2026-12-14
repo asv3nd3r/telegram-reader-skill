@@ -128,3 +128,61 @@ test('An optional signature and forwarding label must not be inferred from a quo
   assert.equal(r.forwardedFrom,'Source')
   assert.equal(extract(post(q+body('Body')),opt)[0].signature,null)
 })
+
+const unsupported='<div class="message_media_not_supported">Open Telegram</div>'
+const card=(description='One &amp; two&#33;\n🌿',id='42')=>'<html><head>'+
+  '<meta property="al:ios:url" content="tg://resolve?domain=Sample_Feed&amp;post='+id+'">'+
+  '<meta property="al:android:url" content="tg://resolve?domain=sample_feed&amp;post='+id+'">'+
+  '<meta property="og:description" content="'+description+'"></head><body></body></html>'
+test('Unsupported posts use only their verified description and preserve counters and links',async()=>{
+  const calls=[]
+  const r=await run([postURL,'--stats','--links'],async url=>{
+    calls.push(url)
+    return calls.length===1 ? post(quote+unsupported+reactions('7')) : card()
+  })
+  assert.deepEqual(calls,['https://t.me/s/sample_feed/42',postURL])
+  const row=r.posts[0]
+  assert.equal(row.text,'One & two!\n🌿')
+  assert.equal(row.textSource,'og:description')
+  assert.deepEqual(row.links,[])
+  assert.equal(row.reactions[0].count,'7')
+})
+test('Wrong, conflicting, generic or incomplete cards never supply text',async()=>{
+  for(const html of [
+    card('Wrong','41'),card().replace('Sample_Feed','other'),card().replace(/al:/g,'other:'),
+    card().replace('</head>','<meta property="og:description" content="Conflict"></head>'),
+    card().replace('</head>','<meta property="og:url" content="https://t.me/sample_feed/43"></head>'),
+    card().split('</head>')[0],card(''),card('You can view and join @sample_feed right away.'),
+    '<script>'+card()+'</script>',card().replace('og:description','other')
+  ]){
+    const r=await run([postURL],async url=>url===postURL?html:post(unsupported))
+    assert.equal(r.posts[0].text,'')
+    assert.notEqual(r.posts[0].textSource,'og:description')
+  }
+})
+test('No additional requests for stats, actual text, quotes or ordinary media',async()=>{
+  for(const [content,flags] of [[unsupported,['--stats-only','--links']],[body('Original')+unsupported,[]],
+    ['<video></video>',[]],['<div class="js-reply_to">'+unsupported+'</div>',[]]]){
+    let calls=0
+    const {posts}=await run([postURL,...flags],async()=>{calls++;return post(content)})
+    assert.equal(calls,1)
+    if(flags.length) assert.equal(posts[0].text,undefined)
+    else assert.equal(posts[0].text,content.includes('Original')?'Original':'')
+  }
+})
+test('Feed fallback is bounded and stops on a failed download without losing posts',async()=>{
+  const html=Array.from({length:7},(_,i)=>post(unsupported).replace('feed/42','feed/'+(42-i))).join('')
+  for(const failed of [false,true]){
+    const calls=[]
+    const out=await run(['@sample_feed','--limit','7'],async url=>{
+      calls.push(url)
+      if(calls.length===1)return html
+      if(failed)throw Error('Preview HTTP 429.')
+      return card('Description',url.split('/').pop())
+    })
+    assert.equal(out.posts.length,7)
+    assert.equal(calls.length,failed?2:6)
+    assert.equal(out.posts.filter(p=>p.text).length,failed?0:5)
+    assert.ok(out.warning)
+  }
+})

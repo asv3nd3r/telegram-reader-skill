@@ -116,6 +116,8 @@ Only `--save` writes a snapshot. It creates a new JSON file of up to 32 MiB and 
 
 ### Coverage and limits
 
+- If Telegram marks a post as unsupported and shows no text, the reader checks the public post page for a description. It verifies the channel and post ID first. A post with `textSource: "og:description"` may be truncated and lack body links. `"unsupported"` means the text remains unavailable. These checks add at most five requests per run and none with `--stats-only`, `--html` or `--from`.
+- A verified invitation to leave the first comment counts as zero. The reader requests the English widget. Unrecognized empty states and unavailable discussions keep a `null` total. Exclude them from averages and report how many counts were available.
 - Check `comments.status` and `reason` before reporting coverage. Distinguish the displayed total, messages scanned and records returned. A targeted scan can stop early with `focus_reached`. Missing counters are unknown. K/M values are rounded.
 - Only public web previews and visible [discussion widgets](https://core.telegram.org/widgets/discussion) are supported. Telegram can change the markup, hide posts or omit replies. No private chats, sending, automated link following or media downloads.
 - Direct reads stop on redirects or proxy environment variables. Each response is limited to 4 MiB and each network request times out after 15 seconds. A configured browser may support basic reading if direct access is unavailable.
