@@ -1,4 +1,4 @@
-# Output size in 0.2.1
+# Output size in 0.2.2
 
 Run from a full clone with Node.js 20 or later.
 
@@ -10,7 +10,7 @@ This offline benchmark feeds deterministic, invented HTML to the reader through 
 
 | Case | UTF-8 bytes | Tokens (o200k_base) |
 |---|---:|---:|
-| Full SKILL.md | 2,242 | 521 |
+| Full SKILL.md | 2,255 | 525 |
 | 20 posts and counts, four ordinary batches of five | 4,712 | 1,527 |
 | Same counters, four tables of five | 2,648 | 1,059 |
 | Same counters, one table of 20 | 2,108 | 918 |
@@ -23,7 +23,7 @@ The 20-post table uses 39.9% fewer tokens than the ordinary four batches. The su
 
 ## Optional token verification
 
-The numbers above were measured on macOS arm64 with Node.js 25.9.0. To reproduce token counts in a separate Python environment that already has tiktoken and the o200k_base vocabulary, run the following Python code at the repository root. The skill itself does not import Python or a tokenizer.
+The numbers above were measured on macOS arm64 with Node.js 25.9.0 and tiktoken 0.13.0. To reproduce token counts in a separate Python environment that already has tiktoken and the o200k_base vocabulary, run the following Python code at the repository root. The skill itself does not import Python or a tokenizer.
 
 ```python
 import json

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 · 2026-12-15
+
+- Include the MIT notice in both folder and ZIP installations. Declare the license in the skill header.
+- Test the exact four installed files, validate both copies of the notice and verify repeatable ZIP builds.
+- Separate the requirements for Skills CLI and the reader. Update installation, upgrade and packaging instructions and refresh instruction size measurements.
+- Keep parsing, network behavior, public invocation and report formats unchanged.
+
 ## 0.2.1 · 2026-12-15
 
 - Install only the reader, skill instructions and Codex UI metadata through Skills CLI. Parsing and output formats are unchanged.

@@ -18,6 +18,8 @@ npx skills add asv3nd3r/telegram-reader-skill
 
 **Requirements** · Node.js 20+ with built-in modules only. No Telegram login, API key, bot token or npm dependencies. Use only content you are [authorized to process](https://telegram.org/tos/content-licensing).
 
+**Installer** · The `npx` command uses npm and Node.js. [Skills CLI 1.11.0](https://github.com/vercel-labs/skills/blob/v1.11.0/package.json#L160-L162) declares Node.js 22.20+. If you use an earlier supported Node.js runtime, install the ZIP manually.
+
 Or paste this into your agent.
 
 ```text
@@ -51,6 +53,8 @@ Copy the extracted `telegram-reader-skill` folder or [the skill folder from the 
 | [Antigravity](https://antigravity.google/docs/skills/) | `.agents/skills/` | `~/.gemini/config/skills/` | `/telegram-reader-skill` in the CLI |
 
 `~` means your home folder. On Windows, open `%USERPROFILE%` in File Explorer.
+
+**Upgrading from 0.2.1.** Preserve local edits outside the skills directory. Rerun the CLI install with the original scope, or replace the entire manual installation with the new folder. Check that `LICENSE` is beside `SKILL.md` and run `node scripts/read.cjs --help` there.
 
 **Upgrading from 0.2.0 or earlier** · If you installed through Skills CLI, rerun the install command with the same scope. If you cloned the repository directly into a skills directory, move that clone outside the directory first, preserving any local changes. Then install the new folder as above. A plain `git pull` in the old location would leave the entry point nested too deeply.
 
@@ -176,12 +180,27 @@ node bench/measure.cjs
 
 The [offline workflow](.github/workflows/offline.yml) targets Linux, macOS and Windows with Node.js 20, 22 and 24. The standalone installation test copies the skill outside the checkout and reads a reply branch from local fixtures. The suite does not exercise live Telegram or agent interfaces.
 
-Skills CLI 1.5.7 was tested locally with both project and personal Codex installs. Codex discovered the skill in both cases. Claude Code and Antigravity have not been tested end to end.
+The installation tests check the exact set of files and the MIT notice. The CLI and synthetic tests run independently of any agent interface.
 
-To build the install ZIP from a clean checkout, run this in the repository root.
+Skills CLI 1.11.0 copied all four files from a local checkout into fresh projects for Codex, Claude Code and Antigravity on macOS. These checks verify file placement. They do not exercise conversations inside the agents.
+
+### Build the install ZIP
+
+Run these from a clean checkout using Python 3.9+ and the standard library. Reading posts and running the offline Node.js tests do not require Python.
 
 ```sh
-git archive --format=zip --prefix=telegram-reader-skill/ --add-file=LICENSE -o telegram-reader-skill.zip HEAD:.agents/skills/telegram-reader-skill
+python3 -I tools/build_zip.py --check
+python3 -I tools/build_zip.py
 ```
+
+The first command verifies two in-memory builds. The second creates `telegram-reader-skill.zip` in the current directory and prints its SHA-256. It refuses to overwrite an existing file. The archive contains exactly four files under `telegram-reader-skill/`, including one MIT notice. Keep the root and installed copies of `LICENSE` identical.
+
+The builder fixes paths, order, timestamps and permissions. Use the same Python and zlib versions for byte-for-byte comparisons. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.3.0 installation, substituting the paths and intended version.
+
+```sh
+python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.2.2 --out "/path/to/new-release"
+```
+
+For a version already tagged in the checkout, add `--rebuild --tag v0.2.2` to verify that the install files match the tag. Review the checksum and release notes before publishing.
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Benchmarks](BENCHMARKS.md)
