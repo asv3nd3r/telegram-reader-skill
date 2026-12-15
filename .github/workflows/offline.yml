@@ -15,17 +15,38 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      # One machine per OS keeps the matrix small, especially on macOS.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 20
           package-manager-cache: false
-      - run: node --check .agents/skills/telegram-reader-skill/scripts/read.cjs
-      - run: node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs tests/install.test.cjs
-      - run: node bench/measure.cjs
+      - name: Check Node.js 20
+        run: &checks |
+          node --version
+          node --check .agents/skills/telegram-reader-skill/scripts/read.cjs
+          node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs tests/install.test.cjs
+          node bench/measure.cjs
+        shell: bash
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check Node.js 22
+        run: *checks
+        shell: bash
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check Node.js 24
+        run: *checks
+        shell: bash
