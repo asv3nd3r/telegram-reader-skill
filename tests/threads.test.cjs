@@ -114,6 +114,20 @@ test('Invalid targets and conflicting selectors fail before the first request',a
     await assert.rejects(run(args,async()=>{calls++;return ''}))
   assert.equal(calls,0)
 })
+test('Matching comment and thread IDs select the same branch in a single pass',async()=>{
+  const first=[msg(1011,'Opening on Friday?'),msg(1012,'Other'),msg(1014,'On Saturday.',1011)]
+  const expected=await read(first,[link(1011),'--threads'])
+  assert.deepEqual(expected.threads,[['1011 Opening on Friday?','1014 On Saturday.']])
+  for (const flags of [[],['--comments','all','--threads']]) {
+    assert.deepEqual(await read(first,[link(1011),...flags,'--thread','1011']),expected)
+  }
+})
+test('Conflicting thread IDs are compared exactly before fetching',async()=>{
+  let calls=0
+  const a='10000000000000000000', b='10000000000000000001'
+  await assert.rejects(run([link(a),'--thread',b],async()=>{calls++;return ''}),/different comment IDs/)
+  assert.equal(calls,0)
+})
 test('A comment link alone returns the exact message from a later page',async()=>{
   const c=await read([msg(50,'Unrelated'),msg(51,'New reply',9)],[link(9)],
     [msg(8,'Other'),msg(9,'Selected')])

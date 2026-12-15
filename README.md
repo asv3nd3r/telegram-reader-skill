@@ -126,7 +126,7 @@ node scripts/read.cjs "https://t.me/CHANNEL/POST?comment=ID" --threads --meta --
 | `--comment-count` | Get public counts without comment bodies for up to five posts, or 20 with `--table` or `--summary`. |
 | `--comments N`, `--comments all` | Read recent comments on one post, up to 2,000 messages or 100 widget pages. |
 | `--compact`, `--threads` | Return newest-first rows or a nested reply tree. Each message retains its own ID. |
-| `--thread ID` | Select a comment and its descendants. A direct `?comment=ID` link alone selects just that comment. |
+| `--thread ID` | On a plain post URL, select the comment and its descendants. For a link with `?comment=ID`, keep the link and add `--threads` for descendants. The link alone selects one comment. Conflicting IDs are rejected before fetching. |
 | `--top-threads N` | With `--comments`, rank up to 100 branches by message count in the scanned sample. Excludes singletons and missing roots. |
 
 ### Reading small reports
@@ -195,12 +195,12 @@ python3 -I tools/build_zip.py
 
 The first command verifies two in-memory builds. The second creates `telegram-reader-skill.zip` in the current directory and prints its SHA-256. It refuses to overwrite an existing file. The archive contains exactly four files under `telegram-reader-skill/`, including one MIT notice. Keep the root and installed copies of `LICENSE` identical.
 
-The builder fixes paths, order, timestamps and permissions. Use the same Python and zlib versions for byte-for-byte comparisons. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.3.0 installation, substituting the paths and intended version.
+The builder fixes paths, order, timestamps and permissions. Use the same Python and zlib versions for byte-for-byte comparisons. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.4.0 installation, substituting the paths and intended version.
 
 ```sh
-python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.2.2 --out "/path/to/new-release"
+python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.2.3 --out "/path/to/new-release"
 ```
 
-For a version already tagged in the checkout, add `--rebuild --tag v0.2.2` to verify that the install files match the tag. Review the checksum and release notes before publishing.
+For a version already tagged in the checkout, add `--rebuild --tag v0.2.3` to verify that the install files match the tag. Review the checksum and release notes before publishing.
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Benchmarks](BENCHMARKS.md)

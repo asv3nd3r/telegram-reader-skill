@@ -1,4 +1,4 @@
-# Output size in 0.2.2
+# Output size in 0.2.3
 
 Run from a full clone with Node.js 20 or later.
 
@@ -10,7 +10,7 @@ This offline benchmark feeds deterministic, invented HTML to the reader through 
 
 | Case | UTF-8 bytes | Tokens (o200k_base) |
 |---|---:|---:|
-| Full SKILL.md | 2,255 | 525 |
+| Full SKILL.md | 2,419 | 567 |
 | 20 posts and counts, four ordinary batches of five | 4,712 | 1,527 |
 | Same counters, four tables of five | 2,648 | 1,059 |
 | Same counters, one table of 20 | 2,108 | 918 |

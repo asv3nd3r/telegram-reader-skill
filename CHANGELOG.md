@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 · 2026-12-15
+
+- Clarify how to request a single comment, a reply branch or the whole discussion.
+- Accept a matching comment ID in the link and `--thread` in one call. Reject conflicting IDs before fetching, even for adjacent 20-digit values.
+
 ## 0.2.2 · 2026-12-15
 
 - Include the MIT notice in both folder and ZIP installations. Declare the license in the skill header.

@@ -765,7 +765,7 @@ const usage = 'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--
   '--fields selects date,views,reactions,signature,forwardedFrom,author (comments only).\n'+
   '--max-bytes N limits JSON including newline to N UTF-8 bytes (256..33554432). Check output and reason.\n'+
   '--links returns body links. --meta adds post metrics, signatures, forwards and comment authors, dates and reactions.\n'+
-  '?comment=ID selects one reply. Add --threads for descendants. --thread ID does both.\n'+
+  '?comment=ID selects one comment. Add --threads for descendants. On a plain post URL use --thread ID.\n'+
   '--top-threads N shows up to 100 largest discussions with replies within --comments N|all.\n'+
   'With a selected ID, --comments N limits the number of newest replies scanned. No network with --html.';
 function options(args) {
@@ -783,7 +783,10 @@ function options(args) {
       (v.stats && v['stats-only']) || (v['comment-count'] && v.comments!==undefined)) fail(usage);
   const link=offline ? {} : target(positionals[0]);
   if (v.before!==undefined && (link.id || !ID.test(v.before))) fail('--before requires a channel and a positive post ID.');
-  if (v.thread!==undefined && ((!offline && !link.id) || link.focus || !ID.test(v.thread))) fail('--thread requires a plain post URL and one positive comment ID.');
+  if (v.thread!==undefined) {
+    if ((!offline && !link.id) || !ID.test(v.thread)) fail('--thread requires a post URL or snapshot and one positive comment ID.');
+    if (link.focus && link.focus!==v.thread) fail('The link and --thread specify different comment IDs. Choose one ID.');
+  }
   const number = (s,max) => /^[1-9]\d{0,3}$/.test(s) && +s <= max ? +s : fail(usage);
   const top=v['top-threads']===undefined ? null : number(v['top-threads'],100);
   const focus=link.focus || v.thread, threads=Boolean(v.threads || v.thread || top);
