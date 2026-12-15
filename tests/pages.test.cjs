@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 globalThis.fetch = async () => { throw Error('No network in pagination tests') }
-const {run} = require('../scripts/read.cjs')
+const {run} = require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 
 const post = 'https://t.me/sample_feed/42'
 const endpoint = 'https://t.me/api/method?api_hash=Example_123456'

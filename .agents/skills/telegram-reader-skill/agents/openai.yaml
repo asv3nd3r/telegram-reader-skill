@@ -1,0 +1,4 @@
+interface:
+  display_name: "Telegram Reader"
+  short_description: "Read public Telegram posts, channels and discussions"
+  default_prompt: "Use $telegram-reader-skill to summarize the five latest posts from @telegram and link to each one."

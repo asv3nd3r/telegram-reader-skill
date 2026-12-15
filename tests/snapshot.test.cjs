@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 globalThis.fetch = async () => { throw Error('Unexpected network call') }
-const {run} = require('../scripts/read.cjs')
+const {run} = require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 
 const url='https://t.me/sample_feed/42'
 const preview=path.join(__dirname,'preview.html')

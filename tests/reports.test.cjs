@@ -4,7 +4,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const os=require('node:os')
 const path=require('node:path')
-const {run}=require('../scripts/read.cjs')
+const {run}=require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 global.fetch=async()=>{throw Error('Unexpected network request')}
 const channel='@demo',prefix='https://t.me/demo/',url=prefix+'42'
 const span=(cls,value)=>'<span class="'+cls+'">'+value+'</span>'

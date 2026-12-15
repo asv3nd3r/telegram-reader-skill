@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 globalThis.fetch = async () => { throw Error('No network in field tests') }
-const {run,extract} = require('../scripts/read.cjs')
+const {run,extract} = require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 
 const postURL = 'https://t.me/sample_feed/42'
 const timestamp = '2025-06-07T09:10:11+00:00'

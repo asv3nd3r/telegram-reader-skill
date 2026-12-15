@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 globalThis.fetch = async () => { throw Error('Unexpected live fetch in offline tests') }
-const {extract, discussion, target, run} = require('../scripts/read.cjs')
+const {extract, discussion, target, run} = require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 
 const url = 'https://t.me/sample/42'
 const opts = {channel:'sample',id:'42',limit:5,stats:true}

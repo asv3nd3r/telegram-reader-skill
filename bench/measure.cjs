@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {run}=require('../scripts/read.cjs')
+const {run}=require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 global.fetch=async()=>{throw Error('Unexpected network call')}
 const channel='example_feed', prefix='https://t.me/'+channel+'/'
 const range=n=>Array.from({length:n},(_,i)=>i+1)
@@ -25,7 +25,7 @@ const comments=widget(post,50)+range(50).map(i=>'<div class="js-widget_message" 
   stamp(post+'?comment='+i,20)+'</div></div>').join('')
 const discussion=async u=>u.includes('?embed=')?comments:feed
 async function main(){
-  const outputs={skill:[fs.readFileSync(path.join(__dirname,'../SKILL.md'),'utf8')]}
+  const outputs={skill:[fs.readFileSync(path.join(__dirname,'../.agents/skills/telegram-reader-skill/SKILL.md'),'utf8')]}
   for (const [mode,limit] of [['baseline',5],['table5',5],['table20',20],['summary',20]]) {
     outputs[mode]=[]
     for(let offset=0;offset<20;offset+=limit){

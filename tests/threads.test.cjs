@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 globalThis.fetch = async () => { throw Error('No live requests in thread tests') }
-const {run} = require('../scripts/read.cjs')
+const {run} = require('../.agents/skills/telegram-reader-skill/scripts/read.cjs')
 
 const url = 'https://t.me/sample_feed/42'
 const link = id => url+'?comment='+id
