@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 · 2026-12-15
+
+- Install only the reader, skill instructions and Codex UI metadata through Skills CLI. Parsing and output formats are unchanged.
+- Move the skill to `.agents/skills/telegram-reader-skill/`. If you cloned directly into a skills directory, follow the [migration instructions](README.md#install) before updating.
+- Test a standalone installation and configure offline checks for three operating systems and three Node.js versions.
+- Document personal installation, explicit invocation and measured output sizes.
+
 ## 0.2.0 · 2026-12-15
 
 - Add compact post tables and local engagement summaries with explicit coverage, rounded values and separate paid stars.

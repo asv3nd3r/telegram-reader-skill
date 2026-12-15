@@ -1,4 +1,4 @@
-# Output size in 0.2.0
+# Output size in 0.2.1
 
 Run from a full clone with Node.js 20 or later.
 

@@ -1,51 +1,58 @@
 # Telegram Reader Skill for AI Agents
 
-Read public Telegram channels, posts and comment threads with [Agent Skills](https://agentskills.io/). Designed for **Codex, Claude Code and Antigravity**. Paste a `t.me` link, ask a question and get an answer with links back to the original messages.
+[![Latest release](https://img.shields.io/github/v/release/asv3nd3r/telegram-reader-skill)](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Offline tests](https://github.com/asv3nd3r/telegram-reader-skill/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/asv3nd3r/telegram-reader-skill/actions/workflows/offline.yml)
 
-The reader uses Node.js 20+ and its built-in modules. No npm dependencies, Telegram login, bot token or API key.
-
-Use only content you are [authorized to process](https://telegram.org/tos/content-licensing). Public visibility alone does not establish permission for AI processing.
+Give **Codex, Claude Code or Antigravity** a public Telegram link. Ask for a digest, compare views and reactions, or follow a conversation across pages of replies. The agent answers in your language and links back to the original messages.
 
 ## Install
 
-From the project root, use the optional [skills CLI](https://github.com/vercel-labs/skills) and choose your agent when prompted.
+Run this in your project and choose your agent. Add `--global` to install for all projects.
 
 ```sh
 npx skills add asv3nd3r/telegram-reader-skill
 ```
 
-Or paste this into your agent in the project where you want the skill.
+[Download the install ZIP](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest/download/telegram-reader-skill.zip) · [View on Skills.sh](https://www.skills.sh/asv3nd3r/telegram-reader-skill/telegram-reader-skill) · [Skills CLI](https://github.com/vercel-labs/skills)
+
+**Requirements** · Node.js 20+ with built-in modules only. No Telegram login, API key, bot token or npm dependencies. Use only content you are [authorized to process](https://telegram.org/tos/content-licensing).
+
+Or paste this into your agent.
 
 ```text
 Install https://github.com/asv3nd3r/telegram-reader-skill in this project.
-Copy SKILL.md and scripts/read.cjs into a folder named telegram-reader-skill
-under .agents/skills for Codex or Antigravity, or .claude/skills for Claude Code.
-Preserve the scripts subfolder. Check that Node.js 20+ is available.
-Do not overwrite an existing installation.
+Copy the entire .agents/skills/telegram-reader-skill folder into .agents/skills/
+for Codex or Antigravity, or .claude/skills/ for Claude Code.
+Keep its subfolders. Do not overwrite an existing installation.
+Check that Node.js 20+ is available and run node scripts/read.cjs --help
+from the installed skill folder.
 ```
 
-Start a new chat in that project if the skill is not listed yet. Then try this request.
+Start a new chat if needed, then try this.
 
-> Use Telegram Reader Skill to summarize the five latest posts from @telegram. Link each summary to its source and keep the original view counts.
+> Summarize the five latest posts from @telegram. Include a link and the original view count for each post.
 
 <details>
-<summary>Install with Git or a ZIP file</summary>
+<summary>Manual installation, agent directories and invocation</summary>
 
-With Git, run **one** command from the project root.
-
-[Codex](https://developers.openai.com/codex/skills/) or [Antigravity](https://antigravity.google/docs/skills/)
+Extract the install ZIP or clone the source into a separate working directory.
 
 ```sh
-git clone --depth 1 https://github.com/asv3nd3r/telegram-reader-skill.git .agents/skills/telegram-reader-skill
+git clone --depth 1 https://github.com/asv3nd3r/telegram-reader-skill.git
 ```
 
-[Claude Code](https://code.claude.com/docs/en/skills)
+Copy the extracted `telegram-reader-skill` folder or [the skill folder from the clone](.agents/skills/telegram-reader-skill) into one directory below. Keep one copy. The installed path should end in `telegram-reader-skill/SKILL.md`.
 
-```sh
-git clone --depth 1 https://github.com/asv3nd3r/telegram-reader-skill.git .claude/skills/telegram-reader-skill
-```
+| Agent | Project directory | Personal directory | Explicit invocation |
+|---|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/` | `~/.agents/skills/` | `$telegram-reader-skill` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/` | `~/.claude/skills/` | `/telegram-reader-skill` |
+| [Antigravity](https://antigravity.google/docs/skills/) | `.agents/skills/` | `~/.gemini/config/skills/` | `/telegram-reader-skill` in the CLI |
 
-For a minimal install, download the [release ZIP](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest/download/telegram-reader-skill.zip) and extract the `telegram-reader-skill` folder into the appropriate skills directory. Keep one copy per project.
+`~` means your home folder. On Windows, open `%USERPROFILE%` in File Explorer.
+
+**Upgrading from 0.2.0 or earlier** · If you installed through Skills CLI, rerun the install command with the same scope. If you cloned the repository directly into a skills directory, move that clone outside the directory first, preserving any local changes. Then install the new folder as above. A plain `git pull` in the old location would leave the entry point nested too deeply.
 
 </details>
 
@@ -61,12 +68,24 @@ For a minimal install, download the [release ZIP](https://github.com/asv3nd3r/te
 
 The agent handles summaries and translation. The reader extracts text, links and visible metadata, verifies message IDs and builds reply trees locally. Ask in your preferred language.
 
+## How much context does a report use?
+
+For the same counters on 20 synthetic posts, one compact table uses **39.9% fewer tokens** than four standard batches.
+
+| Output | Tokens |
+|---|---:|
+| Four batches of five posts with counters | 1,527 |
+| One table with all 20 rows | 918 |
+| Aggregate summary without individual rows | 142 |
+
+The summary trades detail for size. These [reproducible measurements](BENCHMARKS.md) count reader output with `o200k_base`. Actual usage varies by content and model. Agent instructions, tool framing and the final answer are excluded.
+
 ## Try it offline
 
 From a full clone, run this example against the invented post and comments in `tests/`.
 
 ```sh
-node scripts/read.cjs "https://t.me/sample_feed/42?comment=1011" --threads --html tests/preview.html --widget tests/discussion.html
+node .agents/skills/telegram-reader-skill/scripts/read.cjs "https://t.me/sample_feed/42?comment=1011" --threads --html tests/preview.html --widget tests/discussion.html
 ```
 
 The widget reports 73 comments. The example contains three. The requested branch contains two messages.
@@ -80,7 +99,7 @@ The CLI returns JSON. This example shows the branch as the agent might display i
 
 ## Command line
 
-Run from the skill directory. Quote URLs containing query parameters. Replace CHANNEL, POST and ID with public values you have permission to read.
+Run from the [skill directory](.agents/skills/telegram-reader-skill). Quote URLs containing query parameters. Replace CHANNEL, POST and ID with public values you have permission to read.
 
 ```sh
 node scripts/read.cjs "@CHANNEL" --limit 20 --table --fields views,reactions --comment-count
@@ -111,8 +130,8 @@ node scripts/read.cjs "https://t.me/CHANNEL/POST?comment=ID" --threads --meta --
 For a reproducible example without network access, try these from a full clone.
 
 ```sh
-node scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --table --fields views,reactions
-node scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --summary
+node .agents/skills/telegram-reader-skill/scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --table --fields views,reactions
+node .agents/skills/telegram-reader-skill/scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --summary
 ```
 
 - **Tables.** Append the string ID to `urlPrefix`. Read each row using `fields`. Reactions follow `reactionFields`, including any paid or custom type and custom emoji ID. Rounded labels and unknown values survive unchanged. Requesting counts adds the widget status and total, and a reason when available.
@@ -123,7 +142,7 @@ node scripts/read.cjs "@sample_feed" --html tests/preview.html --limit 2 --summa
 
 ### Search a saved snapshot
 
-Choose a new file outside the repository. Replace FILE with the same local path on each line.
+From the skill directory, choose a new file outside the repository. Replace FILE with the same local path on each line.
 
 ```sh
 node scripts/read.cjs "https://t.me/CHANNEL/POST" --comments all --save FILE
@@ -151,10 +170,18 @@ Only `--save` writes a snapshot. It creates a new JSON file of up to 32 MiB and 
 Run the offline tests from a full clone. The suite uses synthetic fixtures and simulated network responses.
 
 ```sh
-node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs
+node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs tests/install.test.cjs
 node bench/measure.cjs
 ```
 
-On macOS arm64, 113 offline tests passed with Node.js 20.20.2, 22.24.0, 24.22.3 and 25.9.0. Skills CLI 1.5.7 installed the local source in a clean project and Codex discovered it. The [offline CI template](ci/offline.yml) targets macOS, Windows and Linux with Node 20, 22 and 24. To enable it in your repository, copy it to `.github/workflows/offline.yml`. Windows, Linux, Claude Code and Antigravity remain unverified. See [reproducible benchmarks](BENCHMARKS.md).
+The [offline workflow](.github/workflows/offline.yml) targets Linux, macOS and Windows with Node.js 20, 22 and 24. The standalone installation test copies the skill outside the checkout and reads a reply branch from local fixtures. The suite does not exercise live Telegram or agent interfaces.
 
-[MIT license](LICENSE) · [Changelog](CHANGELOG.md)
+Skills CLI 1.5.7 was tested locally with both project and personal Codex installs. Codex discovered the skill in both cases. Claude Code and Antigravity have not been tested end to end.
+
+To build the install ZIP from a clean checkout, run this in the repository root.
+
+```sh
+git archive --format=zip --prefix=telegram-reader-skill/ --add-file=LICENSE -o telegram-reader-skill.zip HEAD:.agents/skills/telegram-reader-skill
+```
+
+[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Benchmarks](BENCHMARKS.md)
