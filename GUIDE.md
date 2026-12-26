@@ -214,7 +214,7 @@ The first command verifies two in-memory builds. The second creates `telegram-re
 The builder fixes paths, order, timestamps and permissions. Use the same Python and zlib versions for byte-for-byte comparisons. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.6.0 installation, substituting the paths and intended version.
 
 ```sh
-python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.3.0 --out "/path/to/new-release"
+python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.3.1 --out "/path/to/new-release"
 ```
 
-For a version already tagged in the checkout, add `--rebuild --tag v0.3.0` to verify that the install files match the tag. Review the checksum and release notes before publishing.
+For a version already tagged in the checkout, add `--rebuild --tag v0.3.1` to verify that the install files match the tag. Review the checksum and release notes before publishing.

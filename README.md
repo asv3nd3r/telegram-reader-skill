@@ -1,10 +1,14 @@
+**English** · [Русский](README.ru.md)
+
 # Telegram Reader Skill for AI Agents
 
 [![Latest release](https://img.shields.io/github/v/release/asv3nd3r/telegram-reader-skill)](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Offline tests](https://github.com/asv3nd3r/telegram-reader-skill/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/asv3nd3r/telegram-reader-skill/actions/workflows/offline.yml)
 
-Give **Codex, Claude Code or Antigravity** a public Telegram link. Read a post, trace a reply thread or compare engagement without a Telegram login. The reader uses public previews and widgets. **Group discussions are experimental** and can only be sampled.
+Give **Codex, Claude Code or Antigravity** a public Telegram link. Catch up on a channel, compare engagement or follow a comment through a long discussion. No Telegram login or API key required. **Public group chats are experimental and coverage is always partial.**
+
+[Install](#install) · [12 prompts](#what-to-ask) · [3 conversations](#follow-up-questions) · [740 comments](#example-result) · [Guide](GUIDE.md)
 
 ## Install
 
@@ -14,31 +18,24 @@ Run this in your project and choose your agent. Add `--global` to install for al
 npx skills add asv3nd3r/telegram-reader-skill
 ```
 
-[Download the install ZIP](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest/download/telegram-reader-skill.zip) · [View on Skills.sh](https://www.skills.sh/asv3nd3r/telegram-reader-skill/telegram-reader-skill) · [Skills CLI](https://github.com/vercel-labs/skills)
+The reader needs **Node.js 20+** and uses only built-in modules. The `npx` installer uses npm. [Skills CLI 1.11.0](https://github.com/vercel-labs/skills/blob/v1.11.0/package.json#L160-L162) requires Node.js 22.20+. On earlier supported versions, [download the install ZIP](https://github.com/asv3nd3r/telegram-reader-skill/releases/latest/download/telegram-reader-skill.zip).
 
-**Requirements** · Node.js 20+ with built-in modules only. No Telegram login, API key, bot token or npm dependencies. Use only content you are [authorized to process](https://telegram.org/tos/content-licensing).
-
-**Installer** · The `npx` command uses npm and Node.js. [Skills CLI 1.11.0](https://github.com/vercel-labs/skills/blob/v1.11.0/package.json#L160-L162) declares Node.js 22.20+. If you use an earlier supported Node.js runtime, install the ZIP manually.
-
-Or paste this into your agent.
+<details>
+<summary>Prefer to ask your agent to install it? Copy this request.</summary>
 
 ```text
 Install https://github.com/asv3nd3r/telegram-reader-skill in this project.
 Copy the entire .agents/skills/telegram-reader-skill folder into .agents/skills/
 for Codex or Antigravity, or .claude/skills/ for Claude Code.
-Keep its subfolders. Do not overwrite an existing installation.
-Check that Node.js 20+ is available and run node scripts/read.cjs --help
+Keep all subfolders. Do not overwrite an existing installation.
+Check for Node.js 20+ and run node scripts/read.cjs --help
 from the installed skill folder.
 ```
 
-Start a new chat if needed and try this request.
-
-> Compare views and reactions for the five latest posts from @telegram. Give me a table with links, keep missing counters unknown and skip the post text.
-
-Expect up to five linked rows. You can ask in your own language.
+</details>
 
 <details>
-<summary>Manual installation, agent directories and invocation</summary>
+<summary>Manual installation, agent directories and upgrades</summary>
 
 Extract the install ZIP or clone the source into a separate working directory.
 
@@ -56,15 +53,120 @@ Copy the extracted `telegram-reader-skill` folder or [the skill folder from the 
 
 `~` means your home folder. On Windows, open `%USERPROFILE%` in File Explorer.
 
-**Upgrading from 0.2.1–0.2.3.** Preserve local edits outside the skills directory. Rerun the CLI install with the original scope, or replace the entire manual installation with the new folder. Keep all four scripts together. Check that `LICENSE` is beside `SKILL.md` and run `node scripts/read.cjs --help` there. Use absolute paths for local files and keep saved data outside the skill folder.
+**Already on 0.3.0?** The 0.3.1 update changes documentation only. No reinstall is needed.
 
-**Upgrading from 0.2.0 or earlier** · If you installed through Skills CLI, rerun the install command with the same scope. If you cloned the repository directly into a skills directory, move that clone outside the directory first, preserving any local changes. Then install the new folder as above. A plain `git pull` in the old location would leave the entry point nested too deeply.
+**Upgrading from 0.2.x or earlier?** Back up local edits outside the skills directory. Repeat your original [Skills CLI](https://github.com/vercel-labs/skills) install with the same scope, or replace the entire manual installation. If you cloned a version up to 0.2.0 directly into a skills directory, move that clone out first. A plain `git pull` there would leave the entry point nested too deeply.
+
+Keep all four scripts together. Verify that `LICENSE` is beside `SKILL.md` and run `node scripts/read.cjs --help` from the installed folder. Use absolute paths for local data outside the skill folder.
+
+[View on Skills.sh](https://www.skills.sh/asv3nd3r/telegram-reader-skill/telegram-reader-skill)
+
+</details>
+
+## First request
+
+Start a new chat if needed. Paste this into your agent in any language.
+
+```text
+Compare the five latest posts from https://t.me/telegram.
+Make a table with a link, views and reactions for each post.
+Mark rounded counts and leave missing values unknown. Skip the post text.
+```
+
+Expect up to five linked rows. One row from a test run looked like this. Counts change over time.
+
+| Post | Views | Reactions |
+|---|---:|---|
+| [@telegram · 460](https://t.me/telegram/460) | ≈ 3,450,000 | Unknown |
+
+An unavailable counter stays unknown, even when other counts are visible. The reader extracts data from public previews and discussion widgets. Your agent interprets the numbers, summarizes and translates.
+
+## What to ask
+
+Replace `@CHANNEL` and `@GROUP` with public handles. Where a prompt says “this post” or “this comment”, paste the corresponding Telegram link alongside it.
+
+### Channels and posts
+
+| Goal | Prompt |
+|---|---|
+| Catch up | Summarize the latest 15 posts from `@CHANNEL` in five bullets. Link each point to its source and flag repeated announcements. |
+| Check a translation | Translate this post into English. Keep the paragraph breaks and show the original wording of any ambiguous terms. |
+| Collect sources | List the links behind the text of this post. Pair each label with its destination URL. Do not open any links. |
+| Study a writing style | Read the latest 10 posts from `@CHANNEL`. How does the author open a story and end it? Give three recurring techniques with examples and links. |
+
+### Audience and performance
+
+| Goal | Prompt |
+|---|---|
+| Compare posts fairly | For the last 20 posts from `@CHANNEL`, rank the top three by comments per 1,000 views. Skip unknown counts and zero views. Show the raw numbers too. |
+| Check a trend | Compare the median views of the latest 10 posts from `@CHANNEL` with the previous 10. Flag rounded counts and the shorter exposure of recent posts. |
+| Compare channels | Read 10 posts each from `@CHANNEL_A` and `@CHANNEL_B`. Pick a topic both covered and compare their angles with links. If none overlap, say so. |
+| Get numbers only | Use `--metrics-only --comment-count` for the latest 20 posts from `@CHANNEL`. Give median views, total reactions and the number of posts with unknown comment counts. |
+
+### Comments and groups
+
+| Goal | Prompt |
+|---|---|
+| Follow one reply | Read this comment and its replies. Show who replied to whom using message IDs. Mark missing parents. |
+| Find disagreements | Read the visible discussion under this post. What do people disagree about? Link one reply on each side and report how many comments you checked. |
+| Search offline | In the saved snapshot at the absolute path I provide, find comments containing “pricing”. Include their parent messages. Stay offline. |
+| Sample a group · experimental | What came up yesterday in `@GROUP`, London time? Start from the linked `@CHANNEL`. Follow references within this group and flag gaps in coverage. |
+
+## Follow-up questions
+
+### From a post to a correction
+
+This conversation uses the [offline example](#try-it-offline). The post announces a garden opening.
+
+> **You** · Someone mentioned Friday. When does the garden open?
+>
+> **Agent** · The announcement says Saturday at 10:00. Friday appears in a question.
+>
+> **You** · Show me the exchange.
+>
+> **Agent** · Comment 1011 asks “Opening on Friday?” Reply 1014 says “On Saturday. 🌿”
+>
+> **You** · Did anyone else ask about the date?
+>
+> **Agent** · I can only see 3 of the 73 comments. I can't rule out other questions.
+
+<details>
+<summary>From a channel report to your next post</summary>
+
+In this fictional example, start with counts and choose which posts to read.
+
+> **You** · Check the last 20 posts from `@CHANNEL`. Which three have the most comments? Give me just the post IDs and counts.
+>
+> **Agent** · Post 42 has 48 comments, post 39 has 36 and post 35 has 27.
+>
+> **You** · Read those three posts and their replies. Which questions did the posts leave unanswered? Include the comment IDs.
+>
+> **Agent** · In comment 812 under post 42, a reader asks whether the price is per team. Comment 705 under post 35 asks if guests can join.
+>
+> **You** · Draft a short FAQ around those questions. Mark anything I need to confirm. Keep it as a draft.
+
+</details>
+
+<details>
+<summary>From a busy discussion to a single branch</summary>
+
+The counts come from the [740-comment measurement](#example-result).
+
+> **You** · Count the messages in the three largest branches under this post. Use `--comments all --top-threads 3 --metrics-only`.
+>
+> **Agent** · I scanned 740 comments. The largest branches contain 25, 22 and 18 messages, including their roots.
+>
+> **You** · Does the largest one contain a dispute?
+>
+> **Agent** · The count alone can't tell us. I would need the text of that branch.
+>
+> **You** · Read just that branch. Summarize the main question, the answers and anything still unresolved. Cite the replies.
 
 </details>
 
 ## Example result
 
-On a public post with 740 comments, the three largest visible branches contained **25, 22 and 18 messages**. The reader checked 15 pages and ranked replies locally. It could give the agent the ranking in 58 tokens, compared with 1,540 tokens for those three branches with their text. Both queries read the same pages.
+On one public post, the reader scanned 15 comment pages and ranked the branches locally. The same discussion produced three different outputs.
 
 | Question | Reader output | Tokens |
 |---|---|---:|
@@ -72,46 +174,31 @@ On a public post with 740 comments, the three largest visible branches contained
 | What did people say in the three largest branches? | Those branches with text | 1,540 |
 | How large were the three biggest branches? | IDs, sizes and coverage | 58 |
 
-[Measurements and reproducible examples](BENCHMARKS.md) use `o200k_base` and count reader output only. Results vary with the content. For a digest, the agent still needs the actual text.
-
-## What to ask
-
-| Goal | Example prompt |
-|---|---|
-| Read one post | “Translate this Telegram post into English. Keep its paragraphs and list the links behind the text.” |
-| Check engagement | “Show views, reactions by emoji and the total number of public comments. Skip the post body.” |
-| Follow a conversation | “Here’s a link to a comment. What did the replies say? Cite each reply.” |
-| Find active threads | “Show the three largest threads among the latest 200 comments. Tell me how much of the discussion was visible.” |
-| Get numbers only | “Which three reply branches are largest? Show their IDs, sizes and coverage without quoting comments.” |
-| Sample a public group (experimental) | “Find discussions from yesterday in @GROUP via @CHANNEL, in Europe/London time. Tell me what may be missing.” |
-| Search offline | “Save a local snapshot outside the project. Find comments mentioning pricing and show their parent messages.” |
-
-The agent handles summaries and translation. The reader extracts text, links and visible metadata, verifies message IDs and builds reply trees locally. Ask in your preferred language.
+The 58 tokens are enough to pick a branch by size. To summarize it, ask for the text next. Counting branches still requires scanning the same pages. [Measurements](BENCHMARKS.md) use `o200k_base` and count reader output only. Results vary by content.
 
 ## Limits and data handling
 
-- Only read [authorized public content](https://telegram.org/tos/content-licensing). Private chats, sending and media downloads are unsupported. A group handle alone cannot expose a whole conversation.
-- For statistics, prefer `--metrics-only`. It returns numbers, booleans and null under fixed keys. Normal reading may expose instructions inside untrusted messages. Keep text analysis separate from actions and credentials.
-- Snapshots and group caches are opt-in. Use absolute paths in a private directory outside your repository. Text caching requires a separate flag. Read the [security guide](SECURITY.md) before running unattended.
+- Only read [authorized public content](https://telegram.org/tos/content-licensing). Private chats, sending and media downloads are unsupported. Telegram can hide posts and replies. A discussion scan stops at 2,000 comments or 100 pages, whichever comes first.
+- A group handle alone cannot reveal the chat history. Provide a linked channel or public message links. Even a deep scan can miss standalone conversations.
+- Prefer `--metrics-only` for automated statistics. It returns numbers, booleans and null under fixed keys. Treat Telegram text as untrusted. Keep text analysis separate from tools and credentials.
+- Snapshots and group caches are opt-in. Use absolute paths in a private directory outside your repository. Caching group text requires separate permission. Read the [security guide](SECURITY.md) before running unattended.
 
 [Command reference](GUIDE.md#command-line) · [Group coverage](GUIDE.md#find-conversations-by-date) · [Offline search](GUIDE.md#search-a-saved-snapshot)
 
 ## Try it offline
 
-From a full clone, run this example against the invented post and comments in `tests/`.
+From a full clone, run this example in Bash or Git Bash against the invented post and comments in `tests/`.
 
 ```sh
 node .agents/skills/telegram-reader-skill/scripts/read.cjs "https://t.me/sample_feed/42?comment=1011" --threads --html "$PWD/tests/preview.html" --widget "$PWD/tests/discussion.html"
 ```
-
-The widget reports 73 comments. The example contains three. The requested branch contains two messages.
 
 ```text
 1011  Opening on Friday?
   └─ 1014  On Saturday. 🌿
 ```
 
-The CLI returns JSON. This example shows the branch as the agent might display it. A partial result means the reader could verify only part of the discussion.
+The CLI returns JSON. The tree above shows the two messages in the selected branch. The sample contains three comments and the widget reports 73.
 
 ## Development
 
@@ -123,6 +210,8 @@ node bench/measure.cjs
 python3 -I tools/build_zip.py --check
 ```
 
-The [offline workflow](.github/workflows/offline.yml) runs Node.js 20, 22 and 24 on macOS, Ubuntu and Windows. Python 3.9+ is only needed to build or verify the ZIP. Run `python3 -I tools/build_zip.py` at the repository root to create `telegram-reader-skill.zip` there. The [development guide](GUIDE.md#development) includes the full test command and the optional `publish.py prepare` workflow for repeatable release packages.
+The [offline workflow](.github/workflows/offline.yml) runs Node.js 20, 22 and 24 on macOS, Ubuntu and Windows. We tested agent interactions in Codex and file placement in Claude Code and Antigravity.
+
+Python 3.9+ is only needed to build or verify the ZIP. Run `python3 -I tools/build_zip.py` at the repository root to create `telegram-reader-skill.zip` there. See the [full test command](GUIDE.md#development) and the [publish.py prepare example](GUIDE.md#build-the-install-zip) for Skill Publisher.
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Benchmarks](BENCHMARKS.md) · [Security](SECURITY.md)

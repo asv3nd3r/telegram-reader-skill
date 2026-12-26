@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 · 2026-12-26
+
+- Switch between the [English](README.md) and [Russian](README.ru.md) guides at the top of either README.
+- Start with a copyable request, then explore 12 prompts and three conversations about posts, audience engagement and public discussions.
+- Documentation only. The reader, skill instructions and install ZIP are identical to 0.3.0. Existing users can keep their installation.
+
 ## 0.3.0 · 2026-12-26
 
 - Read a specific public comment directly when the Telegram widget supports it. Use `--no-post` to skip the original post. Verify comment identities and continue through short pages when a cursor is available.
