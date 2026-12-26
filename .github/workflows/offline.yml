@@ -81,9 +81,9 @@ jobs:
             --strict --require-bilingual --repo asv3nd3r/telegram-reader-skill \
             --client codex --asset telegram-reader-skill.zip
       - name: Verify repeatable ZIP builds
-        run: |
-          python -IB tools/build_zip.py --check
-          python -IB tools/build_zip.py
+        run: python -IB tools/build_zip.py --check
+      - name: Write the install ZIP
+        run: python -IB tools/build_zip.py
       - name: Record the install ZIP digest
         id: zip
         shell: bash

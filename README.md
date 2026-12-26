@@ -212,7 +212,7 @@ python3 -I tools/build_zip.py --check
 
 The [offline workflow](.github/workflows/offline.yml) runs Node.js 20, 22 and 24 on macOS, Ubuntu and Windows. The Ubuntu job also checks both guides with Skill Publisher 0.8.0. We tested agent interactions in Codex and file placement in Claude Code and Antigravity.
 
-The install ZIP now stores files without compression (`ZIP_STORED`). The download is larger and has a new SHA-256. The `Compare ZIP SHA-256` job requires byte-identical archives from Ubuntu, macOS and Windows.
+The install ZIP now stores files without compression (`ZIP_STORED`). The download is larger and has a new SHA-256. The `Compare ZIP SHA-256` job requires byte-identical archives from Ubuntu, macOS and Windows. Before tagging, match the candidate ZIP and `SHA256SUMS` to the `ZIP parity PASS` digest in that job.
 
 Python 3.9+ is only needed to build or verify the ZIP. Run `python3 -I tools/build_zip.py` at the repository root to create `telegram-reader-skill.zip` there. See the [full test command](GUIDE.md#development) and the [publish.py prepare example](GUIDE.md#build-the-install-zip) for Skill Publisher.
 

@@ -46,8 +46,10 @@ def main():
     data = payload()
     raw = build(data)
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        if archive.namelist() != [f"{NAME}/{path}" for path in data]:
+        if archive.namelist() != [f"{NAME}/{path}" for path in sorted(data)]:
             raise ValueError("Unexpected archive layout.")
+        if any(member.compress_type != zipfile.ZIP_STORED for member in archive.infolist()):
+            raise ValueError("Expected ZIP_STORED for every file.")
         for path, content in sorted(data.items()):
             if archive.read(f"{NAME}/{path}") != content:
                 raise ValueError(f"Wrong contents for {path}.")

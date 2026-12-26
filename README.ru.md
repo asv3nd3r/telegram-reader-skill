@@ -213,7 +213,7 @@ python3 -I tools/build_zip.py --check
 
 [GitHub Actions](.github/workflows/offline.yml) запускает тесты на Node.js 20, 22 и 24 в macOS, Ubuntu и Windows. На Ubuntu также проверяются обе инструкции с помощью Skill Publisher 0.8.0. В Codex проверили работу агента на запросах, в Claude Code и Antigravity — установку файлов.
 
-Установочный ZIP теперь хранит файлы без сжатия (`ZIP_STORED`). Архив стал больше, а его SHA-256 изменился. Задание `Compare ZIP SHA-256` проверяет, что Ubuntu, macOS и Windows собрали побайтово одинаковые архивы.
+Установочный ZIP теперь хранит файлы без сжатия (`ZIP_STORED`). Архив стал больше, а его SHA-256 изменился. Задание `Compare ZIP SHA-256` проверяет, что Ubuntu, macOS и Windows собрали побайтово одинаковые архивы. Перед созданием тега сверьте хеш ZIP и `SHA256SUMS` со значением в строке `ZIP parity PASS` этого задания.
 
 Python 3.9+ нужен только для сборки и проверки ZIP. Выполните `python3 -I tools/build_zip.py` в корне репозитория, чтобы создать там `telegram-reader-skill.zip`. В руководстве есть [полная команда запуска тестов](GUIDE.md#development) и [пример сборки через Skill Publisher](GUIDE.md#build-the-install-zip).
 
