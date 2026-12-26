@@ -53,7 +53,7 @@ Copy the extracted `telegram-reader-skill` folder or [the skill folder from the 
 
 `~` means your home folder. On Windows, open `%USERPROFILE%` in File Explorer.
 
-**Already using 0.3.0 or 0.3.1?** Version 0.3.2 adds automated checks for both guides. The installed files are unchanged. You can keep your current installation.
+**Already using 0.3.0, 0.3.1 or 0.3.2?** Version 0.3.3 ships the same seven files. You can keep your installation.
 
 **Upgrading from 0.2.x or earlier?** Back up local edits outside the skills directory. Repeat your original [Skills CLI](https://github.com/vercel-labs/skills) install with the same scope, or replace the entire manual installation. If you cloned a version up to 0.2.0 directly into a skills directory, move that clone out first. A plain `git pull` there would leave the entry point nested too deeply.
 
@@ -210,7 +210,9 @@ node bench/measure.cjs
 python3 -I tools/build_zip.py --check
 ```
 
-The [offline workflow](.github/workflows/offline.yml) runs Node.js 20, 22 and 24 on macOS, Ubuntu and Windows. The Ubuntu job also checks both guides with Skill Publisher 0.7.2. We tested agent interactions in Codex and file placement in Claude Code and Antigravity.
+The [offline workflow](.github/workflows/offline.yml) runs Node.js 20, 22 and 24 on macOS, Ubuntu and Windows. The Ubuntu job also checks both guides with Skill Publisher 0.8.0. We tested agent interactions in Codex and file placement in Claude Code and Antigravity.
+
+The install ZIP now stores files without compression (`ZIP_STORED`). The download is larger and has a new SHA-256. The `Compare ZIP SHA-256` job requires byte-identical archives from Ubuntu, macOS and Windows.
 
 Python 3.9+ is only needed to build or verify the ZIP. Run `python3 -I tools/build_zip.py` at the repository root to create `telegram-reader-skill.zip` there. See the [full test command](GUIDE.md#development) and the [publish.py prepare example](GUIDE.md#build-the-install-zip) for Skill Publisher.
 

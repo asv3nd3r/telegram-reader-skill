@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3 · 2026-12-26
+
+- Use `ZIP_STORED` for the install archive. The ZIP is larger and has a new checksum. Installed files are identical to 0.3.2.
+- Compare ZIP SHA-256 across Ubuntu, macOS and Windows. Fail the comparison for missing, malformed or different hashes.
+- Pin the bilingual guide check to Skill Publisher 0.8.0.
+
 ## 0.3.2 · 2026-12-26
 
 - Check both READMEs on Ubuntu with Skill Publisher 0.7.2 pinned to its release commit. Missing language links, first requests or examples now fail CI.

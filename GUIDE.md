@@ -211,10 +211,10 @@ python3 -I tools/build_zip.py
 
 The first command verifies two in-memory builds. The second creates `telegram-reader-skill.zip` in the current directory and prints its SHA-256. It refuses to overwrite an existing file. The archive contains exactly seven files under `telegram-reader-skill/`, including one MIT notice. Keep the root and installed copies of `LICENSE` identical.
 
-The builder fixes paths, order, timestamps and permissions. Use the same Python and zlib versions for byte-for-byte comparisons. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.6.0 installation, substituting the paths and intended version.
+The builder fixes paths, order, timestamps and permissions. Use `ZIP_STORED` so that all three OS builds share one SHA-256. To prepare a separate release directory with reports and a manifest, run the following from a local Skill Publisher 0.8.0 installation, substituting the paths and intended version.
 
 ```sh
-python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --repo asv3nd3r/telegram-reader-skill --version 0.3.1 --out "/path/to/new-release"
+python3 -I scripts/publish.py prepare "/path/to/telegram-reader-skill" --strict --require-bilingual --repo asv3nd3r/telegram-reader-skill --version 0.3.3 --out "/path/to/new-release"
 ```
 
-For a version already tagged in the checkout, add `--rebuild --tag v0.3.1` to verify that the install files match the tag. Review the checksum and release notes before publishing.
+For a version already tagged in the checkout, add `--rebuild --tag v0.3.3` to verify that the install files match the tag. Review the checksum and release notes before publishing.

@@ -27,15 +27,15 @@ def payload():
 
 
 def build(data):
-    # Match Skill Publisher's order, timestamp, Unix permissions and compression.
+    # Match Skill Publisher's order, timestamp, Unix permissions and storage method.
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        for path, content in data.items():
+        for path, content in sorted(data.items()):
             info = zipfile.ZipInfo(f"{NAME}/{path}", (1980, 1, 1, 0, 0, 0))
             info.create_system = 3
             mode = 0o755 if path.startswith("scripts/") and content.startswith(b"#!") else 0o644
             info.external_attr = (stat.S_IFREG | mode) << 16
-            archive.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+            archive.writestr(info, content, compress_type=zipfile.ZIP_STORED)
     return buffer.getvalue()
 
 
@@ -48,7 +48,7 @@ def main():
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         if archive.namelist() != [f"{NAME}/{path}" for path in data]:
             raise ValueError("Unexpected archive layout.")
-        for path, content in data.items():
+        for path, content in sorted(data.items()):
             if archive.read(f"{NAME}/{path}") != content:
                 raise ValueError(f"Wrong contents for {path}.")
     if args.check:
