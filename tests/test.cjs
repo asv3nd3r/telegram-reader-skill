@@ -46,6 +46,21 @@ function noDiscussion(fn) {
 test('Exact post, entities, blank lines and no metrics by default',()=>{
   assert.deepEqual(extract(feed,{...opts,stats:false}),[{url,text:'A & B\n\n🐈'}])
 })
+test('Post date permalinks agree with the selected data-post, even without metrics',()=>{
+  const stamp=href=>'<a class="tgme_widget_message_date"'+(href===undefined?'':' href="'+href+'"')+
+    '><time datetime="2025-01-01T00:00:00Z"></time></a>'
+  for(const href of [undefined,'',url,'/s/Sample/42','//t.me/sample/42?single','https://t.me/s/SAMPLE/42/?ref=x#post']){
+    const [row]=extract(wrap(body('Main')+stamp(href)),opts)
+    assert.equal(row.url,url)
+    assert.equal(row.date,'2025-01-01T00:00:00Z')
+  }
+  for(const href of ['https://t.me/other/42','/s/sample/41','https://t.me/sample/43?single']){
+    assert.throws(()=>extract(wrap(body('Wrong')+stamp(href)),{channel:'sample'}),/post permalink/i)
+    assert.throws(()=>extract(wrap(body('Wrong')+stamp(url)+stamp(href)),opts),/post permalink/i)
+  }
+  const quote='<div class="tgme_widget_message_reply">'+stamp('/sample/9')+'</div>'
+  assert.equal(extract(wrap(quote+body('Main')+stamp(url)),opts)[0].text,'Main')
+})
 test('Metrics belong to the selected post, not to its quoted reply',()=>{
   const rows = extract(feed,opts)
   assert.equal(rows.length,1)

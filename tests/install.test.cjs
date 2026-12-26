@@ -24,7 +24,7 @@ test('the install contains exactly the runtime files and the matching MIT notice
   const layout = {
     '': ['LICENSE', 'SKILL.md', 'agents/', 'scripts/'],
     agents: ['openai.yaml'],
-    scripts: ['read.cjs']
+    scripts: ['history.cjs', 'metrics.cjs', 'read.cjs', 'storage.cjs']
   }
   for (const [dir, names] of Object.entries(layout)) {
     const entries = fs.readdirSync(path.join(installed, dir), {withFileTypes: true})

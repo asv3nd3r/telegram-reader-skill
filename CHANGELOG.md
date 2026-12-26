@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 · 2026-12-26
+
+- Read a specific public comment directly when the Telegram widget supports it. Use `--no-post` to skip the original post. Verify comment identities and continue through short pages when a cursor is available.
+- Add experimental public group samples by date and time zone. Follow verified same-group references only on request. Report partial coverage and keep distinct messages with identical text.
+- Add an optional private cache for repeat reads and changes. Storing group message text requires `--cache-text`.
+- Add `--metrics-only` for numerical reports, tables, thread sizes and group counts. Document host permissions and remove automatic browser fallback.
+- **Upgrade** · Replace the entire skill folder. Supply absolute local paths unless the host sets `TELEGRAM_READER_DATA_DIR`. Choose a private cache directory (0700 on POSIX). Hidden output folders and linked files are rejected.
+
 ## 0.2.3 · 2026-12-15
 
 - Clarify how to request a single comment, a reply branch or the whole discussion.

@@ -42,7 +42,7 @@ async function scenario({total=53,first=range(4,53),before=4,limit='all',api=end
   assert.equal(calls[0][0],'https://t.me/s/sample_feed/42')
   const embed=new URL(calls[1][0])
   assert.equal(embed.origin+embed.pathname,post)
-  assert.equal(embed.searchParams.get('comments_limit'),'50')
+  assert.equal(embed.searchParams.get('comments_limit'),String(limit==='all'?50:Math.min(50,limit)))
   assert.ok(calls.length<=pages.length+2,'unnecessary API request')
   for (const [url,fields] of calls.slice(2)) {
     assert.equal(url,endpoint)
@@ -73,6 +73,58 @@ test('Requested limit above 50 truncates only the oldest excess and stops early'
 test('Exactly 50 comments requires no request to load older messages',async()=>{
   const {c}=await scenario({limit:50})
   assert.deepEqual(ids(c),expected(4,53))
+  assert.deepEqual(Object.keys(c),['status','total','items'])
+})
+test('An underfilled first page can reach 50 using older replies without exceeding the limit',async()=>{
+  const {c,cursors}=await scenario({limit:50,total:70,first:range(36,70),before:36,pages:[[range(10,36),10]]})
+  assert.deepEqual(cursors,['36'])
+  assert.deepEqual(ids(c),expected(21,70))
+  assert.equal(c.pages,2)
+  assert.equal(c.reason,'requested_limit')
+  const small=await scenario({limit:5,total:5,first:[4,5],before:4,pages:[[[2,3],2],[[1]]]})
+  assert.deepEqual(small.cursors,['4','2'])
+  assert.deepEqual(ids(small.c),expected(1,5))
+  assert.equal(small.c.status,'complete')
+})
+test('Small requests keep the single-page shape without a usable cursor or offline',async()=>{
+  for(const before of [null,'invalid']){
+    const {c,cursors}=await scenario({limit:5,total:8,first:[7,8],before})
+    assert.deepEqual(cursors,[])
+    assert.deepEqual(Object.keys(c),['status','total','items'])
+    assert.equal(c.status,'partial')
+  }
+  const file=f=>require('node:path').join(__dirname,f)
+  let calls=0
+  const out=await run([post,'--comments','50','--html',file('preview.html'),'--widget',file('discussion.html')],
+    async()=>{calls++;throw Error('Unexpected request')})
+  assert.equal(calls,0)
+  assert.deepEqual(Object.keys(out.posts[0].comments),['status','total','items'])
+})
+test('A small focused scan stops at the target and never reports an out-of-limit hit',async()=>{
+  for(const [id,found,count] of [[10,true,2],[8,true,3],[6,false,3]]){
+    const calls=[]
+    const result=await run([post+'?comment='+id,'--comments','4'],async(url,fields)=>{
+      calls.push(fields)
+      if(calls.length===1)return feed
+      if(calls.length===2)return widget(10,[9,10],9,endpoint)
+      return response(10,fragment([6,7,8],6))
+    })
+    assert.equal(calls.length,count)
+    const c=result.posts[0].comments
+    assert.equal(c.found,found)
+    if(count===2)assert.equal(c.pages,undefined)
+    else {
+      assert.equal(calls[2].before_id,'9')
+      assert.equal(c.reason,found?'focus_reached':'requested_limit')
+    }
+  }
+})
+test('Slicing to a stale total does not make a truncated first page complete',async()=>{
+  const result=await run([post,'--comments','1'],async url=>
+    url.includes('embed=')?widget(1,[901,902],null,endpoint):feed)
+  const c=result.posts[0].comments
+  assert.equal(c.status,'partial')
+  assert.deepEqual(ids(c),['902'])
 })
 test('A stale cursor never causes a repeat request or false completion',async()=>{
   const {c,cursors}=await scenario({pages:[[[3],4]]})
@@ -87,6 +139,64 @@ test('A network failure preserves all verified pages and the original total',asy
   assert.equal(c.total,'53')
   assert.deepEqual(ids(c),expected(2,53))
 })
+const unsupported = '<div data-post="sample_feed/42"><div class="message_media_not_supported"></div></div>'
+const challenge = '<iframe src="https://challenges.cloudflare.com/example"></iframe>'
+test('A denied page or challenge stops both lookup and paging before the fallback description',async()=>{
+  for(const args of [[post+'?comment=901'],[post,'--comments','all']]){
+    for(const problem of [new Error('Preview HTTP 429. No redirects followed.'),challenge,
+        response(740,entry(901)+challenge).replaceAll('<','\\u003c')]){
+      const calls=[]
+      const result=await run(args,async(url,fields)=>{
+        calls.push({url,fields})
+        if(calls.length===1)return unsupported
+        if(calls.length===2)return widget(740,[999],999,endpoint)
+        if(problem instanceof Error)throw problem
+        return problem
+      })
+      assert.equal(calls.length,3)
+      assert.equal(calls[2].fields[args.length===1?'comment_id':'before_id'],args.length===1?'901':'999')
+      const c=result.posts[0].comments
+      assert.equal(c.status,'partial')
+      assert.equal(c.reason,problem instanceof Error?'Preview HTTP 429':'verification_required')
+      assert.deepEqual(ids(c),args.length===1?[]:['999'])
+    }
+  }
+})
+test('A challenge in a feed, counter or share card stops further checks',async()=>{
+  const posts=unsupported+unsupported.replace('feed/42','feed/41')
+  await assert.rejects(run([post],async()=>posts+challenge),/verification/)
+  for(const count of [false,true]){
+    let requests=0
+    const result=await run(['@sample_feed','--limit','2',...(count?['--comment-count']:[])],async()=>
+      ++requests===1?posts:challenge+widget(1,[901],null,endpoint))
+    assert.equal(requests,2)
+    if(count) {
+      assert.deepEqual(result.posts.map(p=>p.comments.status),['error','skipped'])
+      assert.match(result.posts[0].comments.reason,/verification/)
+    } else assert.match(result.warning,/verification/)
+  }
+})
+test('The built-in transport also rejects a verification page with HTTP 200',async t=>{
+  const saved=globalThis.fetch
+  const proxies=Object.entries(process.env).filter(([key])=>/^(https?|all)_proxy$/i.test(key))
+  t.after(()=>{globalThis.fetch=saved;for(const [key,value] of proxies)process.env[key]=value})
+  for(const [key] of proxies)delete process.env[key]
+  globalThis.fetch=async()=>new Response(feed+'<script src="/hcaptcha.js"></script>',{headers:{'Content-Type':'text/html'}})
+  await assert.rejects(run([post]),/verification/)
+})
+test('The header must identify a comment count, even with a valid post link',async()=>{
+  for(const [label,expected] of [['777 views',null],['77 comments today',null],['1 comment','1'],
+      ['1.2K comments','1.2K'],['4 комментария','4'],['1,,2 comments',null],
+      ['12 тыс. комментариев','12 тыс.']]){
+    const html=widget(1,[901],null,endpoint).replace('1 comments',label)
+    const out=await run([post,'--comment-count'],async u=>u.includes('embed')?html:feed)
+    assert.equal(out.posts[0].comments.total,expected)
+  }
+  const html=widget(1,[901],null,endpoint).replace('1 comments','12 тыс. комментариев')
+  const out=await run([post,'--comment-count','--summary'],async u=>u.includes('embed')?html:feed)
+  assert.equal(out.summary.comments.sum,12000)
+  assert.equal(out.summary.comments.rounded,1)
+})
 test('An unavailable or malformed next page cannot erase the first page',async()=>{
   for (const bad of ['<html>Unavailable</html>',JSON.stringify({ok:false,error:'Unavailable'}),response(53,'')]) {
     const {c}=await scenario({pages:[bad]})
@@ -98,6 +208,16 @@ test('Comments linking to a different post never enter the result',async()=>{
   const {c}=await scenario({pages:[response(53,entry(3,'https://t.me/sample_feed/43'))]})
   assert.equal(c.status,'partial')
   assert.deepEqual(ids(c),expected(4,53))
+})
+test('An explicit foreign peer invalidates a page even without a focused reply',async()=>{
+  const foreign=entry(901).replace('data-post-id=', 'data-peer="wrong" data-post-id=')
+  const {c}=await scenario({total:2,first:[902],before:902,pages:[response(2,foreign)]})
+  assert.equal(c.status,'partial')
+  assert.deepEqual(ids(c),['902'])
+  const html=widget(1,[901],null,endpoint).replace(entry(901),foreign)
+  const out=await run([post,'--comments','all'],async u=>u.includes('embed')?html:feed)
+  assert.equal(out.posts[0].comments.status,'error')
+  assert.doesNotMatch(JSON.stringify(out),/Example 901|TESTPEER|EXAMPLEHASH/)
 })
 test('Unexpected API origins or paths never receive widget parameters',async()=>{
   for(const api of ['https://example.invalid/api/method?api_hash=X','https://t.me/send?api_hash=X']) {

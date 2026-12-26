@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 // Telegram Reader Skill. A bounded, non-executing reader for Telegram preview HTML.
-const fs = require('node:fs');
 const {parseArgs} = require('node:util');
 const MAX = 4 * 1024 * 1024;
 const ID = /^[1-9]\d{0,19}$/;
@@ -106,8 +105,10 @@ function tree(html) {
     // Capture only Telegram's direct reply marker, never the quoted body.
     if (!parent.hidden && tag !== 'template' && has(parent,'tgme_widget_message_bubble') &&
         (classes.includes('js-reply_to') || classes.includes('tgme_widget_message_reply')) &&
-        !classes.includes('js-reply_tpl') && !('hidden' in a) && a['aria-hidden']!=='true')
+        !classes.includes('js-reply_tpl') && !('hidden' in a) && a['aria-hidden']!=='true') {
       (parent.replyIds??=[]).push(a['data-reply-to']);
+      (parent.replyLinks??=[]).push(a.href);
+    }
     const hidden = parent.hidden || tag === 'template' || 'hidden' in a || a['aria-hidden'] === 'true' || classes.some(c=>skip.has(c));
     const node = {tag,classes,a,children:[],hidden};
     if (!hidden) parent.children.push(node);
@@ -135,7 +136,18 @@ function render(n) {
   return /^(div|p|pre|blockquote|li)$/.test(n.tag) ? '\n'+s+'\n' : s;
 }
 const text = n => n ? render(n).replace(/\u00a0/g,' ').trim() : '';
-// Preserve the label and destination of each body link. Never dereference it.
+// Omit oversized display fields rather than clipping a name or splitting an emoji.
+// Count Unicode code points after decoding. Keep message bodies and URLs intact.
+function displayLabel(value,max=256) {
+  if (value.length<=max) return value;
+  if (value.length>max*2) return null;
+  return Array.from(value).length<=max ? value : null;
+}
+function timestamp(date) {
+  const value=date && find(date,c=>c.tag==='time')[0]?.a.datetime;
+  return value && value.length<=64 ? value : null;
+}
+// Never dereference a body link.
 function content(n,row,links,only=false) {
   const bodies=by(n,'tgme_widget_message_text');
   if (bodies.length>1) fail('Ambiguous message body.');
@@ -150,22 +162,23 @@ function content(n,row,links,only=false) {
     let u;
     try { u=new URL(href); } catch { continue; }
     if (u.username || u.password) continue;
-    row.links.push({text:text(a),url:href});
+    row.links.push({text:displayLabel(text(a),1024),url:href});
   }
 }
 function oneLabel(n,cl) {
   const nodes=by(n,cl);
-  return nodes.length===1 ? text(nodes[0])||null : null;
+  return nodes.length===1 ? displayLabel(text(nodes[0]))||null : null;
 }
-const counter = s => /^\d[\d ,.\u202f]*(?:[KMBКМ]|тыс\.?|млн)?$/iu.test(s) ? s : null;
+const counter = s => s.length<=64 && /^\d[\d ,.\u202f]*(?:[KMBКМ]|тыс\.?|млн)?$/iu.test(s) ? s : null;
 function metrics(n) {
   const views = by(n,'tgme_widget_message_views');
   const reactions = by(n,'tgme_widget_message_reactions').flatMap(group =>
     by(group,'tgme_reaction').map(item=>{
       const icon = find(item,c=>c.tag === 'b' || c.tag === 'img')[0];
-      const emoji = text(icon);
+      const raw = text(icon);
       const value = text(item);
-      const count = counter(emoji && value.startsWith(emoji) ? value.slice(emoji.length).trim() : value);
+      const count = counter(raw && value.startsWith(raw) ? value.slice(raw.length).trim() : value);
+      const emoji = displayLabel(raw,32);
       if (has(item,'tgme_reaction_paid') || by(item,'icon-telegram-stars').length)
         return {emoji:null,type:'stars',count};
       const custom = find(item,c=>c.tag==='tg-emoji')[0];
@@ -178,7 +191,7 @@ function metrics(n) {
   const date = by(n,'tgme_widget_message_date')[0];
   return {
     ...(has(n,'service_message') ? {service:true} : {}),
-    date:date && find(date,c=>c.tag==='time')[0]?.a.datetime || null,
+    date:timestamp(date),
     views:views.length === 1 ? counter(text(views[0])) : null,
     reactions:reactions.length ? reactions : null
   };
@@ -201,6 +214,14 @@ function extract(html,{channel,id,before,limit=5,stats=false,only=false,links=fa
   }
   return [...groups.keys()].sort(newest).slice(0,limit).map(k=>unique(groups.get(k).map(n=>{
     if (!n.closed) fail('Incomplete post in preview.');
+    // A date link can use the preview path or album query. Compare only the post identity.
+    for (const date of by(n,'tgme_widget_message_date')) {
+      const href=date.a.href?.trim();
+      if (!href) continue;
+      const path=href.replace(/^(?:(?:https?:)?\/\/)?(?:t|telegram)\.me\//i,'/');
+      const link=/^\/(?:s\/)?(\w+\/\d+)\/?(?:[?#]|$)/i.exec(path);
+      if (!link || link[1].toLowerCase()!==n.a['data-post'].toLowerCase()) fail('Conflicting post permalink.');
+    }
     const row = {url:'https://t.me/'+n.a['data-post']};
     if (!only || links) content(n,row,links,only);
     if (row.text==='' && by(n,'message_media_not_supported').length && !has(n,'roundvideo_media'))
@@ -231,9 +252,21 @@ function description(html,url) {
   return values[0];
 }
 
+const challenge='Public preview requires verification.';
+function checkedPreview(html) {
+  if (/<(?:iframe|script)\b[^<>]+(?:recaptcha|hcaptcha|challenges\.cloudflare\.com)/i.test(html)) fail(challenge);
+  return html;
+}
+function pageFailure(error,fallback) {
+  if (error?.message===challenge) return 'verification_required';
+  return /^Preview HTTP \d{3}(?=\.)/.exec(error?.message)?.[0] || fallback;
+}
+
 // Parse both the public embed and its older HTML fragments without running scripts.
 function discussion(html,url,limit,meta,fragment=false,opt={}) {
+  if (fragment) checkedPreview(html); // JSON can escape the challenge markup.
   const root = tree(html);
+  if (opt.noPost && !fragment && !verifiedHeader(root,url)) fail('Cannot verify discussion header.');
   if (meta) {
     const cursors=by(root,'js-messages_more').filter(c=>'data-before' in c.a);
     if (cursors.length>1) fail('Conflicting pagination links.');
@@ -255,8 +288,8 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
   if (headers.length>1 || links.some(a=>!matches(a.a.href,url))) fail('Discussion belongs to a different post.');
   const counts = by(header || root,'js-header');
   const label = counts.length===1 ? text(counts[0]) : '';
-  const shown = /^(\d(?:[\d.,\u202f ]*\d)?(?:\s*[KMBКМ])?)(?=\s|$)/iu.exec(label);
-  const total = shown ? shown[1] : null;
+  const shown = label.length<=96 && /^(\d(?:[\d.,\u202f ]*\d)?(?:\s*(?:[KMBКМ]|тыс\.?|млн))?)\s+(?:comments?|комментари(?:й|я|ев))$/iu.exec(label);
+  const total = shown && shown[1].length<=64 && numeric(shown[1]) ? shown[1] : null;
   const controls = by(root,'js-messages_more');
   if (!messages.length && total==null) {
     // Both disabled and empty discussions use the same CSS class. A hidden
@@ -269,21 +302,47 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
       return none;
     return limit ? {status:'complete',total:'0',items:[]} : {status:'count',total:'0'};
   }
+  // Legacy widgets without peer attributes can still identify a reply by its
+  // exact permalink. A direct lookup or a post-free read always needs a peer.
+  let identity=opt.lookup;
+  if (limit && !opt.groupPeer && messages.length) {
+    if (opt.focus && !fragment && (forms.length>1 || (!opt.noPost && links.length && !verifiedHeader(root,url))))
+      fail('Ambiguous discussion source.');
+    const hasPeer=messages.some(n=>'data-peer' in n.a);
+    if (opt.noPost || (hasPeer && (opt.focus || forms.length || opt.pageFields))) {
+      identity??=opt.pageFields || widgetFields(root,['peer','top_msg_id']);
+      if (meta) meta.identity=identity;
+    }
+  }
   const rows = new Map();
   for (const n of messages) {
     const id = n.a['data-post-id'];
     if (!n.closed || !ID.test(id)) fail('Incomplete discussion message.');
     const permalink = url+'?comment='+id;
     const dates = by(n,'tgme_widget_message_date');
-    if (((fragment || !links.length) && !dates.length) || dates.some(d=>!matches(d.a.href,permalink)))
+    const mismatch=dates.some(d=>!matches(d.a.href,permalink));
+    if ((opt.focus || identity) && (dates.length!==1 || dates[0].tag!=='a' || !dates[0].closed ||
+        (identity && (n.a['data-peer']!==identity.peer || BigInt(id)<=BigInt(identity.top_msg_id)))))
+      fail('Cannot verify comment identity.');
+    if (opt.groupPeer && (n.a['data-peer']!==opt.groupPeer || dates.length!==1 ||
+        BigInt(id)<=BigInt(opt.groupRoot))) fail('Unverified group reply.');
+    const recheck=mismatch && fragment && opt.groupPeer && opt.checkReply &&
+      new RegExp('^https://t[.]me/\\w+/(?:[1-9]\\d{0,19})?[?]comment='+id+'$','i').test(dates[0]?.a.href);
+    if (((fragment || !links.length) && !dates.length) || (mismatch && !recheck))
       fail('Unverified comment link.');
+    if (recheck) (meta.recheck??=new Set()).add(id);
     if (limit) {
       const item={url:permalink};
+      if (opt.groupName) {
+        const ids=photoMembers(n,opt.groupName,id) || documentMembers(n,opt.groupName,id);
+        if (ids) item.albumIds=ids;
+      }
       content(n,item,opt.links);
       const full=opt.meta && !opt.fields;
       if (full || opt.fields?.includes('author')) item.author=oneLabel(n,'tgme_widget_message_author_name');
       if (full || opt.save || opt.fields?.includes('date'))
-        item.date=dates[0] && find(dates[0],c=>c.tag==='time')[0]?.a.datetime || null;
+        item.date=timestamp(dates[0]);
+      if (opt.groupPeer && !Number.isFinite(Date.parse(item.date))) fail('Missing group reply timestamp.');
       if (full || opt.fields?.includes('reactions')) item.reactions=metrics(n).reactions;
       if (opt.threads || full || opt.save) {
         const ids=by(n,'tgme_widget_message_bubble').flatMap(b=>b.replyIds || []);
@@ -307,24 +366,29 @@ function discussion(html,url,limit,meta,fragment=false,opt={}) {
   const unresolved = controls.some(c=>
     !(has(c,'hide') && has(c,'autoload') && c.a['data-after']) &&
     (!c.a['data-before'] || c.a['data-after']));
-  if (meta) meta.unresolved=unresolved;
-  const partial = unresolved || controls.some(c=>c.a['data-before']) || exactTotal(total)!==items.length;
+  const truncated=rows.size>items.length;
+  if (meta) {meta.unresolved=unresolved;meta.truncated=truncated;}
+  const partial = truncated || unresolved || controls.some(c=>c.a['data-before']) || exactTotal(total)!==items.length;
   return {status:partial?'partial':'complete',total,items};
 }
 
 
 // These routing fields belong only to this public embed. Keep them out of output.
-function widgetRequest(root,html) {
+function widgetFields(root,keys) {
   const forms = by(root,'js-new_message_form');
-  if (forms.length !== 1) fail('Missing widget form.');
+  if (forms.length!==1 || forms[0].tag!=='form' || !forms[0].closed) fail('Missing widget form.');
   const fields = {};
-  for (const key of ['peer','top_msg_id','discussion_hash']) {
+  for (const key of keys) {
     const a = find(forms[0],c=>c.tag==='input' && c.a.name===key);
     const v = a[0]?.a.value;
     if (a.length !== 1 || !v || v.length>256 || /[\s\x00-\x1f]/.test(v)) fail('Invalid widget fields.');
     fields[key] = v;
   }
   if (!ID.test(fields.top_msg_id)) fail('Invalid discussion ID.');
+  return fields;
+}
+function widgetRequest(root,html) {
+  const fields=widgetFields(root,['peer','top_msg_id','discussion_hash']);
   const config = /TWidgetAuth\.init\(\s*(\{[^\r\n]{1,16384}?\})\s*\);/.exec(html);
   let endpoint;
   try { endpoint = JSON.parse(config?.[1] || '{}').api_url; } catch {}
@@ -340,14 +404,63 @@ function exactTotal(s) {
   if (!s || !/^(?:\d+|\d{1,3}(?:[ ,.\u202f]\d{3})+)$/.test(s)) return null;
   return Number(s.replace(/\D/g,''));
 }
+// The public widget can open a quoted comment directly. Its page is a
+// neighborhood, not a complete branch. Never use it to infer descendants.
+function verifiedHeader(dom,url) {
+  const headers=by(dom,'tgme_post_discussion_header_wrap');
+  return headers.length===1 && headers[0].closed &&
+    find(headers[0],n=>n.tag==='a' && n.a.href?.toLowerCase()===url.toLowerCase()).length===1;
+}
+async function jumpToComment(html,url,meta,get,opt,first) {
+  const req=widgetRequest(meta.root,html);
+  if (opt.live) await new Promise(r=>setTimeout(r,500));
+  const raw=await get(req.endpoint,{method:'loadComments',...req.fields,comment_id:opt.focus});
+  const result=JSON.parse(raw);
+  if (!result || result.ok!==true || typeof result.comments_html!=='string')
+    fail('Comment lookup unavailable.');
+  const batch=discussion(result.comments_html,url,MAX_COMMENTS,{},true,{...opt,lookup:req.fields});
+  const ids=new Map(first.items.map(m=>[idOf(m),m]));
+  for (const item of batch.items||[]) {
+    const id=idOf(item);
+    if (ids.has(id)) {
+      // The target was absent from the first page. Only unreturned neighbors
+      // overlap. Their display labels may be omitted and reactions can change.
+      const previous=ids.get(id);
+      const stable=({author,reactions,...rest})=>rest;
+      unique([stable(previous),stable(item)]);
+      if (previous.author && item.author && previous.author!==item.author)
+        fail('Conflicting copies of one message.');
+      continue;
+    }
+    ids.set(id,item);
+  }
+  const known=Number.isSafeInteger(result.comments_cnt) && result.comments_cnt>=0;
+  const total=known?String(result.comments_cnt):first.total;
+  const changed=known && exactTotal(first.total)!==null && exactTotal(first.total)!==result.comments_cnt;
+  const reason=!ids.has(opt.focus)?'focus_unverified':changed?'total_changed':'focus_reached';
+  return {status:'partial',total,pages:2,reason,items:[...ids.values()]};
+}
 async function readComments(html,url,limit,get,opt) {
-  if (limit<=50) return discussion(html,url,limit,null,false,opt);
+  const short=limit<=50 && !opt.groupPeer;
+  if (short && (!limit || !get)) return discussion(html,url,limit,null,false,opt);
   const meta={};
   const first=discussion(html,url,limit,meta,false,opt);
   if (!first.items) return first;
+  // The widget may return fewer visible replies than requested. Keep the
+  // single-page shape unless we can actually continue from an older cursor.
+  if (short && (first.items.length>=limit || !ID.test(meta.before) ||
+      (opt.focus && first.items.some(item=>idOf(item)===opt.focus)))) return first;
   let pages=1, total=first.total, before=meta.before, reason, changed=false;
   let unresolved=meta.unresolved;
   const rows=new Map(first.items.map(item=>[idOf(item),item]));
+  if (get && opt.jump && !rows.has(opt.focus) && before && ID.test(before) &&
+      verifiedHeader(meta.root,url) && (exactTotal(total)??Infinity)>100) {
+    try { return await jumpToComment(html,url,meta,get,opt,first); }
+    catch (e) {
+      const reason=pageFailure(e,'lookup_failed_verification_or_load');
+      return {...first,status:'partial',pages:1,reason};
+    }
+  }
   let request;
   // IDs descend across pages. Replies to a found target are already in hand.
   while (before && rows.size<limit && !rows.has(opt.focus)) {
@@ -356,7 +469,7 @@ async function readComments(html,url,limit,get,opt) {
     if (!ID.test(before)) { reason='invalid_cursor'; break; }
     try {
       request ??= widgetRequest(meta.root,html);
-      if (get===download) await new Promise(resolve=>setTimeout(resolve,500));
+      if (opt.live) await new Promise(resolve=>setTimeout(resolve,500));
       const raw=await get(request.endpoint,{method:'loadComments',...request.fields,before_id:before});
       let result;
       try { result=JSON.parse(raw); } catch { reason='invalid_widget_response'; break; }
@@ -364,7 +477,8 @@ async function readComments(html,url,limit,get,opt) {
         reason='widget_unavailable'; break;
       }
       const next={};
-      const batch=discussion(result.comments_html,url,MAX_COMMENTS,next,true,opt);
+      const batch=discussion(result.comments_html,url,MAX_COMMENTS,next,true,
+        {...opt,lookup:meta.identity,pageFields:request.fields});
       // Validate a whole page before committing it. Overlap at the cursor is allowed.
       const incoming=[];
       for (const item of batch.items || []) {
@@ -376,6 +490,11 @@ async function readComments(html,url,limit,get,opt) {
         }
       }
       if (!incoming.length) { reason='no_progress'; break; }
+      if (next.recheck) {
+        const checks=incoming.filter(([id])=>next.recheck.has(id));
+        if (checks.length>10) { reason='verification_limit'; break; }
+        for (const [,item] of checks) await opt.checkReply(item);
+      }
       for (const [k,item] of incoming) rows.set(k,item);
       pages++;
       unresolved ||= next.unresolved;
@@ -389,15 +508,15 @@ async function readComments(html,url,limit,get,opt) {
       }
       before=next.before;
     } catch (e) {
-      reason=/^Preview HTTP \d{3}\./.test(e.message) ? e.message.slice(0,16) : 'page_failed_verification_or_load';
+      reason=pageFailure(e,'page_failed_verification_or_load');
       break;
     }
   }
   const items=[...rows.keys()].sort(newest).slice(0,limit).map(k=>rows.get(k));
   if (!reason && changed) reason='total_changed';
   if (!reason && unresolved) reason='unresolved_pagination';
-  if (!reason && before && rows.has(opt.focus)) reason='focus_reached';
-  if (!reason && (before || rows.size>limit)) reason=limit===MAX_COMMENTS?'safety_limit':'requested_limit';
+  if (!reason && before && opt.focus && items.some(item=>idOf(item)===opt.focus)) reason='focus_reached';
+  if (!reason && (before || meta.truncated || rows.size>limit)) reason=limit===MAX_COMMENTS?'safety_limit':'requested_limit';
   if (!reason && exactTotal(total)!==items.length) reason='total_unverified';
   return {status:reason?'partial':'complete',total,pages,...(reason?{reason}:{}),items};
 }
@@ -513,7 +632,7 @@ function summarize(posts) {
 
 // Never cut JSON strings or detach children from a branch to meet a byte cap.
 // Limit whole records in their original order. Include the CLI's trailing LF.
-function bounded(data,cap) {
+function bounded(data,cap,priority=[]) {
   const bytes=x=>Buffer.byteLength(JSON.stringify(x))+1;
   if (!cap || bytes(data)<=cap) return data;
   const c=data.posts?.[0]?.comments;
@@ -522,12 +641,37 @@ function bounded(data,cap) {
   const notice={status:'partial',reason:'max_bytes',maxBytes:cap};
   const unit=key || (data.index?'branches':data.rows?'rows':'posts');
   if (!group?.length) return notice;
+  // Prefer explicitly requested messages to context when only part fits.
+  const anchor=priority.length && new Set(priority);
+  const picked=anchor && group.filter(r=>anchor.has(r.id) ||
+    r.selectedDocuments?.some(id=>anchor.has(id)) || r.selectedMembers?.some(id=>anchor.has(id)));
   function head(n) {
     const out={...data,output:{...notice,returned:n,available:group.length,unit}};
-    const slice=group.slice(0,n);
+    if (data.scope==='selected_messages' || data.scope==='selected_threads' || data.scope==='parent_chain') out.status='partial';
+    let slice=group.slice(0,n);
+    if (data.scope==='parent_chain') slice=group.slice(-n);
+    else if (picked?.length) {
+      const keep=new Set(picked.slice(0,n));
+      for (const r of group) {if (keep.size===n) break;keep.add(r);}
+      slice=group.filter(r=>keep.has(r));
+    }
     if (!key) {
       if (data.index) out.index=slice;
-      else if (data.rows) out.rows=slice;
+      else if (data.rows) {
+        out.rows=slice;
+        if (data.scope==='public_group_sample') {
+          if (data.sources) {
+            const roots=new Set(slice.map(r=>r[2]));
+            out.sources=Object.fromEntries(Object.entries(data.sources).filter(([id])=>roots.has(id)));
+          }
+          if (data.changes?.editedIds) {
+            const ids=new Set(slice.map(r=>r[0]));
+            out.changes={...data.changes,editedIds:data.changes.editedIds.filter(id=>ids.has(id))};
+          }
+          if (data.authors) out.authors=data.authors.slice(0,slice.reduce((max,r)=>Math.max(max,r[4]??-1),-1)+1);
+          if (data.missingAuthorLabels) out.missingAuthorLabels=slice.filter(row=>row[4]===null).length;
+        }
+      }
       else out.posts=slice;
       return out;
     }
@@ -559,6 +703,7 @@ function bounded(data,cap) {
 }
 
 function present(data,opt) {
+  if (opt.metrics) return data;
   if (data.posts) {
     const {posts,...info}=data;
     for (const post of posts) project(post,opt.fields,postFields);
@@ -569,7 +714,7 @@ function present(data,opt) {
 }
 
 function organize(comments,url,opt) {
-  if (!comments.items) return comments;
+  if (opt.metrics || !comments.items) return comments;
   let roots;
   if (opt.focus || opt.top) ({comments,roots}=selectComments(comments,opt));
   if (opt.fields) for (const row of comments.items) {
@@ -622,17 +767,16 @@ function saveSnapshot(data,opt) {
     meta:!!opt.meta,links:!!opt.links};
   const json=JSON.stringify({...header,...data});
   if (Buffer.byteLength(json)>SNAP_MAX) fail('Snapshot exceeds 32 MiB. Request fewer messages.');
-  fs.writeFileSync(opt.save,json,{encoding:'utf8',flag:'wx',mode:0o600});
+  require('./storage.cjs').save(opt.save,json);
   return {...header,saved:opt.save,postCount:data.posts.length,
     ...(c?{commentCount:c.items.length,total:c.total,status:c.status,reason:c.reason}:{}),
     ...(data.warning?{warning:data.warning}:{})};
 }
 
 function readSnapshot(file) {
-  const stat=fs.statSync(file);
-  if (!stat.isFile() || stat.size>SNAP_MAX) fail('Expected a snapshot file up to 32 MiB.');
+  const bytes=require('./storage.cjs').readFile(file,SNAP_MAX,'Expected a snapshot file up to 32 MiB.');
   let doc;
-  try { doc=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(fs.readFileSync(file))); }
+  try { doc=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(bytes)); }
   catch { fail('Invalid snapshot JSON.'); }
   function check(ok) { if (!ok) fail('Invalid or unsupported Telegram snapshot.'); }
   check(doc?.format===FORMAT && typeof doc.source==='string' && Number.isFinite(Date.parse(doc.savedAt)) &&
@@ -695,6 +839,10 @@ function replay(opt) {
   const info={source,savedAt,scope};
   if (warning) info.warning=warning;
   if (scope==='comments' && (opt.table || opt.summary)) fail('Post reports require a posts-only snapshot.');
+  if (opt.metrics) {
+    if (opt.index && scope!=='comments') fail('Branch metrics require a discussion.');
+    return {scope,posts,warning};
+  }
   if (scope==='posts' && opt.fields?.includes('author')) fail('Author requires a discussion.');
   if (opt.table) opt.channel=target(source).channel;
   if (opt.fields && scope==='comments' && opt.fields.some(k=>k==='author'||k==='reactions') && !meta)
@@ -751,7 +899,275 @@ function replay(opt) {
   return {...info,posts};
 }
 
-const usage = 'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--before ID]\n'+
+// Anonymous public groups. Only fetch explicit addresses and verified thread IDs.
+// Group messages use their own ID space, distinct from linked channel post IDs.
+function groupMessage(html, channel, id, optional=false) {
+  const key = channel+'/'+id;
+  const nodes = find(tree(html), n=>n.a['data-post']?.toLowerCase()===key.toLowerCase());
+  if (optional && !nodes.length && !/\bdata-post\s*=/i.test(html)) return null;
+  if (nodes.length!==1) fail('Public message unavailable or ambiguous.');
+  const n=nodes[0], peer=n.a['data-peer'];
+  const dates=by(n,'tgme_widget_message_date');
+  if (!n.closed || !peer || n.a['data-post-id']!==id || dates.length!==1 ||
+      dates[0].a.href?.toLowerCase()!=='https://t.me/'+key.toLowerCase())
+    fail('Cannot verify group message identity.');
+  const date=timestamp(dates[0]);
+  if (!Number.isFinite(Date.parse(date))) fail('Missing message timestamp.');
+  const item={id,date,author:oneLabel(n,'tgme_widget_message_author_name')};
+  content(n,item,false);
+  if (!item.text) item.media='no_visible_text';
+  const refs=by(n,'tgme_widget_message_bubble').flatMap(b=>b.replyLinks || []);
+  if (refs.length) {
+    const match=refs.length===1 && /^https:\/\/t\.me\/(\w+)\/([1-9]\d{0,19})$/i.exec(refs[0]);
+    item.replyTo=match && match[1].toLowerCase()===channel.toLowerCase() &&
+      BigInt(match[2])<BigInt(id) ? match[2] : '?';
+  }
+  return {peer,item,documents:documentMembers(n,channel,id),photos:photoMembers(n,channel,id)};
+}
+
+function photoMembers(node,channel,id) {
+  const photos=by(node,'grouped_media_wrap');
+  if (photos.length<2 || photos.length>10) return;
+  const ids=[];
+  for (const a of photos) {
+    const m=/^https:\/\/t\.me\/(\w+)\/([1-9]\d{0,19})(?:\?single(?:=1)?)?$/i.exec(a.a.href||'');
+    if (a.tag!=='a' || !a.closed || !m || m[1].toLowerCase()!==channel.toLowerCase() || ids.includes(m[2])) return;
+    ids.push(m[2]);
+  }
+  if (ids.includes(id)) return ids;
+}
+
+// Only Telegram's document wrappers, never plain message links. These
+// candidates do not change identity until a second preview confirms them.
+function documentMembers(node,channel,id) {
+  const docs=[];
+  for (const container of by(node,'js-message_media')) {
+    for (const a of by(container,'tgme_widget_message_document_wrap')) {
+      if (a.tag!=='a' || !a.closed) return;
+      const m=/^https:\/\/t\.me\/(\w+)\/([1-9]\d{0,19})(?:\?single(?:=1)?)?$/i.exec(a.a.href||'');
+      if (!m || m[1].toLowerCase()!==channel.toLowerCase()) return;
+      if (docs.length && BigInt(docs.at(-1))>=BigInt(m[2])) return;
+      docs.push(m[2]);
+    }
+  }
+  if (docs.length>1 && docs.length<=10 && docs.includes(id)) return docs;
+}
+
+function groupOptions(v,keys,positionals) {
+  const allowed=['group','via','parents','threads','limit','max-bytes'];
+  if (keys.some(k=>!allowed.includes(k)) || new Set(keys).size!==keys.length ||
+      !positionals.length || positionals.length>5) fail('Use --group with 1–5 public links and optional --threads, --limit or --max-bytes.');
+  const links=positionals.map(target);
+  const channel=links[0].channel;
+  if (links.some(x=>x.focus || x.channel.toLowerCase()!==channel.toLowerCase()))
+    fail('Use direct messages from one public group, without ?comment= selectors.');
+  const via=v.via===undefined ? null : target(v.via);
+  if (via && (via.focus || links.length!==1 || links[0].id || via.channel.toLowerCase()===channel.toLowerCase()))
+    fail('Use --group @GROUP --via @CHANNEL or --via t.me/CHANNEL/POST.');
+  if (!via && links.some(x=>!x.id))
+    fail('Group history is unavailable by handle alone. Give a public t.me/GROUP/ID link or add --via @CHANNEL for a linked discussion.');
+  const threads=!!(v.threads || via);
+  if (v.parents) {
+    if (threads || links.length!==1 || v.limit!==undefined)
+      fail('Use --parents with one direct group link, without --threads, --via or --limit.');
+  }
+  if (v.limit!==undefined && (!threads || !/^[1-9]\d{0,2}$/.test(v.limit) || +v.limit>200))
+    fail('Group --limit requires --threads or --via and accepts 1–200 replies per thread.');
+  const cap=v['max-bytes'];
+  if (cap!==undefined && (!/^\d{1,8}$/.test(cap) || +cap<256 || +cap>SNAP_MAX))
+    fail('Expected --max-bytes 256..33554432.');
+  return {group:true,channel,via,threads,parents:v.parents,ids:[...new Set(links.map(l=>l.id))],limit:Number(v.limit||50),maxBytes:Number(cap||0)};
+}
+
+async function readGroup(opt,get) {
+  const prefix='https://t.me/'+opt.channel+'/';
+  const direct=new Map(), rows=new Map(), conversations=new Map();
+  const documentSets=new Map(), photoSets=new Map(), owners=new Map();
+  const info={scope:opt.threads?'selected_threads':'selected_messages',urlPrefix:prefix};
+  let requests=0,peer;
+  async function request(url,fields) {
+    if (requests>=24) fail('Group request budget exhausted.');
+    if (requests++ && get===download) await new Promise(r=>setTimeout(r,1000));
+    return checkedPreview(await get(url,fields));
+  }
+  async function message(id,optional=false) {
+    if (!ID.test(id)) fail('Invalid group message ID.');
+    if (!direct.has(id)) {
+      const record=groupMessage(await request(prefix+id+'?embed=1'),opt.channel,id,optional);
+      if (!record) return null;
+      peer??=record.peer;
+      if (peer!==record.peer) fail('Group identity changed.');
+      if (record.documents) documentSets.set(id,record.documents);
+      if (record.photos) photoSets.set(id,record.photos);
+      direct.set(id,record.item);
+    }
+    return direct.get(id);
+  }
+  // Some older pages contain channel or sender permalinks. Never follow them.
+  // Verify each such reply against its own same-group public message instead.
+  async function checkReply(item) {
+    const verified=await message(idOf(item));
+    if (verified.date!==item.date || !verified.text || verified.text!==item.text ||
+        verified.replyTo!==(item.replyTo||currentRoot)) fail('Reply verification failed.');
+  }
+  let currentRoot;
+  function claim(id) {
+    if (owners.has(id) && owners.get(id)!==currentRoot) fail('Conflicting message identities across discussions.');
+    owners.set(id,currentRoot);
+  }
+  for (const id of opt.ids) {
+    if (id && rows.has(id)) continue;
+    const selected=id && await message(id,opt.ids.length>1);
+    if (id && !selected) {
+      (info.notRead??=[]).push(id);
+      info.reason='message_unavailable';
+      continue;
+    }
+    if (selected && owners.has(id)) {
+      const existing=[...rows.values()].find(r=>r.albumIds?.includes(id) && r.id!==owners.get(id));
+      if (existing) {
+        const ids=photoSets.get(id) || documentSets.get(id);
+        if (ids?.join(',')!==existing.albumIds.join(',') || selected.date!==existing.date ||
+            selected.text!==existing.text || (ID.test(selected.replyTo) && ID.test(existing.replyTo) &&
+            selected.replyTo!==existing.replyTo)) fail('Conflicting selected album member.');
+        (existing.selectedMembers??=[]).push(id);
+        continue;
+      }
+    }
+    if (selected) rows.set(id,selected);
+    if (opt.parents) {
+      info.scope='parent_chain';
+      let current=selected;
+      while (current.replyTo) {
+        if (current.replyTo==='?') {info.reason='unknown_parent';break;}
+        if (rows.size>=12) {info.reason='parent_limit';break;}
+        try { current=await message(current.replyTo); }
+        catch {info.reason='parent_unavailable';break;}
+        rows.set(current.id,current);
+      }
+      break;
+    }
+    if (!opt.threads) continue;
+    let url=prefix+id;
+    if (opt.via) {
+      const source=opt.via;
+      if (source.id) url='https://t.me/'+source.channel+'/'+source.id;
+      else {
+        const preview=await request('https://t.me/s/'+source.channel);
+        const [latest]=extract(preview,{channel:source.channel,limit:1,only:true});
+        if (!latest) fail('No visible channel post. Provide a specific channel post link.');
+        url=latest.url;
+      }
+      info.via=url;
+    }
+    const html=await request(url+'?embed=1&discussion=1&comments_limit='+Math.min(50,opt.limit));
+    const dom=tree(html);
+    if (!verifiedHeader(dom,url) || by(dom,'js-new_message_form').length!==1) {
+      if (!selected) fail('Linked discussion is not publicly verifiable.');
+      conversations.set('unavailable-'+id,{selected:id,status:'unavailable'});
+      continue;
+    }
+    const fields=widgetRequest(dom,html).fields;
+    currentRoot=fields.top_msg_id;
+    if (id && (fields.peer!==peer || BigInt(currentRoot)>BigInt(id)))
+      fail('Discussion does not match the supplied group message.');
+    const root=await message(currentRoot);
+    if (fields.peer!==peer) fail('This channel discussion does not match the requested group.');
+    claim(currentRoot);
+    if (id) claim(id);
+    const photos=photoSets.has(currentRoot);
+    const sets=photos?photoSets:documentSets;
+    const docs=sets.get(currentRoot), selectedDocs=sets.get(id);
+    const sameBundle=selected && id!==currentRoot && docs && selectedDocs &&
+      docs[0]===currentRoot && docs.join(',')===selectedDocs.join(',') &&
+      !selected.replyTo && !root.replyTo && selected.date===root.date && selected.text===root.text;
+    if (sameBundle) {
+      for (const member of docs) {
+        claim(member);
+        if (member!==id && member!==currentRoot && rows.has(member)) fail('A document link conflicts with a reply.');
+      }
+      root[photos?'albumIds':'documentIds']=docs;
+      (root[photos?'selectedMembers':'selectedDocuments']??=[]).push(id);
+      rows.delete(id);
+    }
+    // A previously scanned reply would have been skipped at the top of the
+    // loop. A second permalink cannot extend an already complete discussion.
+    if (conversations.has(currentRoot)) {
+      if (selected && id!==currentRoot && !sameBundle && conversations.get(currentRoot).status==='complete')
+        fail('Selected message is missing from the discussion.');
+      continue;
+    }
+    const parsed=await readComments(html,url,opt.limit,request,{
+      threads:true,fields:['author','date'],groupPeer:peer,groupRoot:currentRoot,groupName:opt.channel,checkReply
+    });
+    const replies=parsed.items||[];
+    const aliasIds=new Set();
+    const singles=new Set(replies.map(idOf));
+    for (const reply of replies) {
+      for (const member of reply.albumIds || []) {
+        if (member===idOf(reply)) continue;
+        if (BigInt(member)<=BigInt(currentRoot) || singles.has(member) || aliasIds.has(member) ||
+            (root.documentIds||root.albumIds)?.includes(member)) fail('Conflicting reply album.');
+        aliasIds.add(member);
+        claim(member);
+        const direct=rows.get(member);
+        if (!direct) continue;
+        const ids=photoSets.get(member) || documentSets.get(member);
+        if (ids?.join(',')!==reply.albumIds.join(',') || direct.text!==reply.text || direct.date!==reply.date ||
+            (ID.test(direct.replyTo) && ID.test(reply.replyTo) && direct.replyTo!==reply.replyTo))
+          fail('Conflicting selected album member.');
+        if (!ID.test(reply.replyTo) && ID.test(direct.replyTo)) reply.replyTo=direct.replyTo;
+        (reply.selectedMembers??=[]).push(member);
+        rows.delete(member);
+      }
+    }
+    if (selected && id!==currentRoot && !sameBundle && parsed.status==='complete' && !singles.has(id) && !aliasIds.has(id))
+      fail('Selected message is missing from the discussion.');
+    if (replies.some(r=>(root.documentIds||root.albumIds)?.includes(idOf(r))))
+      fail('A document link conflicts with a reply.');
+    rows.set(currentRoot,root);
+    for (const reply of replies) {
+      const k=idOf(reply);
+      claim(k);
+      const original=rows.get(k);
+      if (original) {
+        if (reply.text!==original.text || reply.date!==original.date) fail('Selected message conflicts with discussion.');
+        if (ID.test(original.replyTo) && ID.test(reply.replyTo) && original.replyTo!==reply.replyTo)
+          fail('Selected parent conflicts with discussion.');
+        if (!ID.test(original.replyTo)) original.replyTo=reply.replyTo || original.replyTo || currentRoot;
+        if (reply.albumIds) original.albumIds=reply.albumIds;
+        if (reply.selectedMembers) original.selectedMembers=reply.selectedMembers;
+        continue;
+      }
+      const item={id:k,date:reply.date,author:reply.author,text:reply.text,replyTo:reply.replyTo||currentRoot};
+      if (reply.media) item.media=reply.media;
+      if (reply.albumIds) item.albumIds=reply.albumIds;
+      if (reply.selectedMembers) item.selectedMembers=reply.selectedMembers;
+      rows.set(k,item);
+    }
+    conversations.set(currentRoot,{root:currentRoot,total:parsed.total,scanned:replies.length,
+      status:parsed.status,pages:parsed.pages||1,...(parsed.reason?{reason:parsed.reason}:{})});
+    if (parsed.reason && !['requested_limit','total_unverified'].includes(parsed.reason)) {
+      const pending=opt.ids.filter(k=>k && !rows.has(k));
+      if (pending.length) info.notRead=pending;
+      break;
+    }
+  }
+  if (opt.threads) info.threads=[...conversations.values()];
+  info.status=info.reason || info.threads?.some(t=>t.status!=='complete')?'partial':'complete';
+  info.requests=requests;
+  // Numeric message IDs within one group preserve order, even in the same second.
+  info.rows=[...rows.values()].sort((a,b)=>newest(b.id,a.id));
+  return bounded(info,opt.maxBytes,opt.threads?opt.ids.filter(Boolean):[]);
+}
+
+const usage = 'Channels, posts and offline snapshots\n'+
+  '--metrics-only returns numbers, flags and null only. Use --table for per-post metrics,\n'+
+  '  --comments all --top-threads N for branch sizes, --from FILE [--index N] for snapshots,\n'+
+  '  or --group for a partial sample. No text, save or change modes. Error 1: options. Error 2: read.\n'+
+  '  TELEGRAM_READER_METRICS_ONLY=1 requires the flag, including when --help is requested.\n'+
+  '  Use absolute file paths. TELEGRAM_READER_DATA_DIR confines storage to an existing private root.\n'+
+  'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--before ID]\n'+
   '  [--stats | --stats-only] [--links] [--meta] [--comment-count | --comments N|all]\n'+
   '  [--compact] [--threads | --thread ID | --top-threads N] [--html FILE [--widget FILE]]\n'+
   '  [--table | --summary] [--fields FIELD,...] [--max-bytes N] also work on saved posts.\n'+
@@ -765,19 +1181,40 @@ const usage = 'node read.cjs t.me/CHANNEL[/ID][?comment=ID] [--limit 1..100] [--
   '--fields selects date,views,reactions,signature,forwardedFrom,author (comments only).\n'+
   '--max-bytes N limits JSON including newline to N UTF-8 bytes (256..33554432). Check output and reason.\n'+
   '--links returns body links. --meta adds post metrics, signatures, forwards and comment authors, dates and reactions.\n'+
+  '\nComments on one post\n'+
   '?comment=ID selects one comment. Add --threads for descendants. On a plain post URL use --thread ID.\n'+
   '--top-threads N shows up to 100 largest discussions with replies within --comments N|all.\n'+
-  'With a selected ID, --comments N limits the number of newest replies scanned. No network with --html.';
+  'Use --no-post with a comment or branch to skip the post. Explicit --comments all forces paging.\n'+
+  'With a selected ID, --comments N limits the number of newest replies scanned. No network with --html.' +
+  '\n\nGroup discussions (experimental)\n'+
+  'node read.cjs --group t.me/GROUP/ID [up to 5 links] [--threads | --parents] [--limit 1..200] [--max-bytes N]\n'+
+  '--parents follows up to 12 messages along one explicit reply chain.\n'+
+  'node read.cjs --group @GROUP --via @CHANNEL|t.me/CHANNEL/POST [--limit 1..200] [--max-bytes N]\n'+
+  'Without --since, --via @CHANNEL selects its latest visible post only. --limit caps replies per thread (default 50).\n'+
+  'node read.cjs --group @GROUP [t.me/GROUP/ID ...] [--via @CHANNEL|t.me/CHANNEL/POST] --since YYYY-MM-DD\n'+
+  '  [--until YYYY-MM-DD] [--tz ZONE] [--lookback 0..90] [--deep [--fast] [--lookahead 0..90]] [--summary | --compact] [--max-bytes N]\n'+
+  '  [--cache DIR [--changes] [--cache-text] [--refresh]]\n'+
+  '  Partial group sample only. No group feed or latest message. Supply a source or direct links. Dates are inclusive (one day by default, UTC).\n'+
+  '  Scan posts from 7 days earlier and 50 recent replies each. --deep pages through replies and follows explicit\n'+
+  '  same-group references, including from 7 days of later posts. 100 posts, 32 link checks, 256 requests at most.\n'+
+  '  --fast speeds up the first deep scan. More author labels may be missing. See missingAuthorLabels.\n'+
+  '  Cache metadata only unless --cache-text is explicit. --changes emits a baseline, then added or changed rows.\n';
 function options(args) {
   const boolean = {type:'boolean'}, string = {type:'string'};
   const {values:v,positionals,tokens} = parseArgs({args,allowPositionals:true,tokens:true,options:{
-    table:boolean,summary:boolean,fields:string,'max-bytes':string,
+    group:boolean,parents:boolean,'no-post':boolean,via:string,table:boolean,summary:boolean,fields:string,'max-bytes':string,
     limit:string, stats:boolean, 'stats-only':boolean, 'comment-count':boolean,
     comments:string, compact:boolean, threads:boolean, thread:string, before:string, 'top-threads':string,
     links:boolean, meta:boolean, html:string, widget:string, save:string, from:string,
-    search:string, since:string, until:string, tz:string, index:string
+    search:string, since:string, until:string, tz:string, index:string,
+    deep:boolean,fast:boolean,lookback:string,lookahead:string,cache:string,'cache-text':boolean,changes:boolean,refresh:boolean
   }});
   const keys = tokens.filter(t=>t.kind==='option').map(t=>t.name);
+  if (v.group && v.since!==undefined) return require('./history.cjs').options(v,keys,positionals,target);
+  if (keys.some(k=>['deep','fast','lookback','lookahead','cache','cache-text','changes','refresh'].includes(k)))
+    fail('Date-range options require --group and --since YYYY-MM-DD.');
+  if (v.group) return groupOptions(v,keys,positionals);
+  if (v.via!==undefined || v.parents) fail('--via requires --group. Use --parents only with --group.');
   const offline=v.from!==undefined;
   if (keys.length!==new Set(keys).size || positionals.length!==(offline?0:1) ||
       (v.stats && v['stats-only']) || (v['comment-count'] && v.comments!==undefined)) fail(usage);
@@ -791,6 +1228,8 @@ function options(args) {
   const top=v['top-threads']===undefined ? null : number(v['top-threads'],100);
   const focus=link.focus || v.thread, threads=Boolean(v.threads || v.thread || top);
   if (focus && (v['comment-count'] || top)) fail('A specific comment cannot be combined with a ranking or count.');
+  if (v['no-post'] && (!focus || offline || v.html || v.stats || v['stats-only'] || v.save))
+    fail('--no-post needs an online comment or branch without post statistics.');
   const fields=v.fields?.split(',');
   const report=v.table || v.summary;
   const numericCap=v['max-bytes'];
@@ -821,7 +1260,7 @@ function options(args) {
   if (v.save!==undefined) {
     if (!v.save || focus || threads || v.compact || v['stats-only'] || v['comment-count'])
       fail('--save needs an unfiltered channel or post, optionally with --comments N|all.');
-    if (fs.lstatSync(v.save,{throwIfNoEntry:false})) fail('Snapshot path already exists. Choose a new file.');
+    require('./storage.cjs').checkSave(v.save);
   }
   const limit = number(v.limit ?? '5',100);
   const comments = v.comments === 'all' ? MAX_COMMENTS : v.comments !== undefined ? number(v.comments,MAX_COMMENTS) :
@@ -834,19 +1273,25 @@ function options(args) {
   if (v.widget && (!v.html || !link.id || comments === null)) fail('--widget requires --html, one post and a comment option.');
   if (v.html && comments !== null && !v.widget) fail('Offline comments require a saved --widget file.');
   return {...link,limit:link.id?1:limit,before:v.before,save:v.save,links:v.links,...display,
+    jump:focus && !threads && v.comments===undefined && !v.html,noPost:v['no-post'],
     comments,focus,top,compact:v.compact,threads,html:v.html,widget:v.widget};
 }
 
 function local(path) {
-  const stat = fs.statSync(path);
-  if (!stat.isFile() || stat.size > MAX) fail('Expected a regular HTML file up to 4 MiB.');
-  return new TextDecoder('utf8',{fatal:true}).decode(fs.readFileSync(path));
+  const bytes=require('./storage.cjs').readFile(path,MAX,'Expected a regular HTML file up to 4 MiB.');
+  return new TextDecoder('utf8',{fatal:true}).decode(bytes);
 }
-async function download(url,fields) {
+async function download(url,fields,cancel) {
+  const dest=new URL(url);
+  if (dest.origin!=='https://t.me' || dest.username || dest.password ||
+      (fields && (dest.pathname!=='/api/method' || fields.method!=='loadComments')))
+    fail('Unsupported preview request.');
   const env = process.env;
   if (env.HTTPS_PROXY || env.https_proxy || env.ALL_PROXY || env.all_proxy || env.HTTP_PROXY || env.http_proxy)
-    fail('Proxy detected. Use the configured browser or supply authorized offline HTML.');
-  const response = await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000),
+    fail('Proxy detected. Direct reading stopped.');
+  const timeout=AbortSignal.timeout(15000);
+  const signal=cancel && AbortSignal.any ? AbortSignal.any([timeout,cancel]) : timeout;
+  const response = await fetch(url,{redirect:'manual',signal,
     ...(fields?{method:'POST',body:new URLSearchParams(fields)}:{}),
     headers:fields?{'x-requested-with':'XMLHttpRequest','accept-language':'en',accept:'application/json'}:
       {accept:'text/html','accept-language':'en'}});
@@ -869,15 +1314,42 @@ async function download(url,fields) {
   return new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks));
 }
 
+// A host may require an explicit metrics request. Validate before any side
+// effect, including cache creation. Do not echo argv, remote or file errors.
+const strict=args=>process.env.TELEGRAM_READER_METRICS_ONLY==='1' ||
+  args.some(a=>a==='--metrics-only'||a.startsWith('--metrics-only='));
 async function run(args,get=download) {
-  const opt = options(args);
+  if (!strict(args)) return collect(options(args),get);
+  let opt;
+  try {
+    opt=require('./metrics.cjs').configure(args,options);
+  } catch { throw Error('1'); }
+  try {
+    const data=await collect(opt,get);
+    return require('./metrics.cjs').result(data,opt,{summarize,numeric,ranked});
+  } catch { throw Error('2'); }
+}
+
+async function collect(opt,get) {
+  if (opt.history) return require('./history.cjs').read(opt,get,{
+    tree,by,find,extract,discussion,groupMessage,documentMembers,photoMembers,widgetRequest,
+    verifiedHeader,bounded,exactTotal,newest,idOf,checkedPreview,live:get===download
+  });
+  if (opt.group) return readGroup(opt,get);
   if (opt.from) return present(replay(opt),opt);
   const base = 'https://t.me/s/'+opt.channel+(opt.id?'/'+opt.id:'');
   const posts = [];
+  if (opt.noPost) posts.push({url:'https://t.me/'+opt.channel+'/'+opt.id});
   let before=opt.before,warning,stopped=false;
+  // A failed page can still yield useful partial results. Stop the transport
+  // here so a later description fallback cannot issue another request.
+  async function request(...args) {
+    try { return checkedPreview(await get(...args)); }
+    catch (e) { stopped=true; throw e; }
+  }
   for (let page=0;page<10 && posts.length<opt.limit;page++) {
     try {
-      const html = opt.html ? local(opt.html) : await get(base+(before?'?before='+before:''));
+      const html = opt.html ? local(opt.html) : await request(base+(before?'?before='+before:''));
       const rows = extract(html,{...opt,limit:opt.limit-posts.length,before});
       if (!rows.length) break;
       posts.push(...rows);
@@ -898,12 +1370,15 @@ async function run(args,get=download) {
         row.comments = {status:'skipped',total:null};
         continue;
       }
+      const widget=opt.html ? local(opt.widget) : null;
       try {
         if (row !== posts[0] && get === download)
           await new Promise(resolve=>setTimeout(resolve,1000));
         const url = row.url+'?embed=1&discussion=1&comments_limit='+Math.min(50,opt.comments||1);
-        const html = opt.html ? local(opt.widget) : await get(url);
-        const result=await readComments(html,row.url,opt.comments,opt.html ? null : get,opt);
+        const html = widget ?? await request(url);
+        const result=await readComments(html,row.url,opt.comments,opt.html ? null : request,{...opt,live:get===download});
+        if (['verification_required','invalid_widget_response','widget_unavailable',
+            'lookup_failed_verification_or_load','page_failed_verification_or_load'].includes(result.reason)) stopped=true;
         row.comments=organize(result,row.url,opt);
       } catch (e) {
         row.comments = {status:'error',total:null,reason:e.message};
@@ -918,13 +1393,14 @@ async function run(args,get=download) {
       try {
         if (get===download && (row!==missing[0] || opt.comments!==null))
           await new Promise(resolve=>setTimeout(resolve,500));
-        const value=description(await get(row.url),row.url);
+        const value=description(await request(row.url),row.url);
         if (value) {
           row.text=value;
           row.textSource='og:description';
         }
-      } catch {
-        warn('Could not read the public description for '+row.url+'. Stopped description checks.');
+      } catch (e) {
+        warn((e?.message===challenge ? challenge : 'Could not read the public description for '+row.url+'.')+
+          ' Stopped description checks.');
         break;
       }
     }
@@ -936,9 +1412,9 @@ async function run(args,get=download) {
 module.exports = {target,extract,discussion,organize,run};
 if (require.main === module) {
   const args = process.argv.slice(2);
-  if (args.length === 1 && args[0] === '--help') console.log(usage);
+  if (!strict(args) && args.length === 1 && args[0] === '--help') console.log(usage);
   else run(args).then(data=>console.log(JSON.stringify(data))).catch(e=>{
-    console.error(JSON.stringify({error:e.message}));
+    console.error(JSON.stringify({error:strict(args)?(e.message==='1'?1:2):e.message}));
     process.exitCode=1;
   });
 }

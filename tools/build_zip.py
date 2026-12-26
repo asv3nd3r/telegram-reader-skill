@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "telegram-reader-skill"
 ASSET = "telegram-reader-skill.zip"
 SKILL = ROOT / ".agents" / "skills" / NAME
-FILES = {"LICENSE", "SKILL.md", "agents/openai.yaml", "scripts/read.cjs"}
+FILES = {"LICENSE", "SKILL.md", "agents/openai.yaml", "scripts/read.cjs", "scripts/history.cjs", "scripts/metrics.cjs", "scripts/storage.cjs"}
 
 
 def payload():

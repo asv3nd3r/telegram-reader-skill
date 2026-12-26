@@ -31,9 +31,15 @@ jobs:
         run: &checks |
           node --version
           node --check .agents/skills/telegram-reader-skill/scripts/read.cjs
-          node --test tests/test.cjs tests/pages.test.cjs tests/threads.test.cjs tests/fields.test.cjs tests/snapshot.test.cjs tests/reports.test.cjs tests/install.test.cjs
+          node --check .agents/skills/telegram-reader-skill/scripts/history.cjs
+          node --check .agents/skills/telegram-reader-skill/scripts/metrics.cjs
+          node --check .agents/skills/telegram-reader-skill/scripts/storage.cjs
+          node --test --test-reporter=tap tests/test.cjs tests/*.test.cjs
           node bench/measure.cjs
         shell: bash
+        env: &tempPaths
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -42,6 +48,7 @@ jobs:
       - name: Check Node.js 22
         run: *checks
         shell: bash
+        env: *tempPaths
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -50,6 +57,7 @@ jobs:
       - name: Check Node.js 24
         run: *checks
         shell: bash
+        env: *tempPaths
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

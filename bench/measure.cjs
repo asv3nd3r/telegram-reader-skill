@@ -54,6 +54,14 @@ async function main(){
     if(key==='author') assert.deepEqual(c.details['1'],{author:'Example 1'})
     outputs[key]=[JSON.stringify(r)]
   }
+  const strict=['@'+channel,'--limit','20','--comment-count','--metrics-only']
+  const summary=await run(strict,counts), table=await run([...strict,'--table'],counts)
+  assert.equal(summary.views.median,1165.5)
+  assert.equal(summary.comments.sum,190)
+  assert.equal(table.rows.length,20)
+  assert.equal(table.rows[0][4],19)
+  outputs.metrics=[JSON.stringify(summary)]
+  outputs.metricsTable=[JSON.stringify(table)]
   const bytes=Object.fromEntries(Object.entries(outputs).map(([k,v])=>[k,v.reduce((n,s)=>n+Buffer.byteLength(s),0)]))
   console.log(JSON.stringify(process.argv.includes('--json')?outputs:bytes))
 }

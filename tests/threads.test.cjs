@@ -146,6 +146,57 @@ test('A first-page match avoids fetching the older page for both selection modes
   assert.deepEqual(branch.threads,[['50 Selected','52 Child']])
   assert.deepEqual(branch.outside,{'50':'8'})
 })
+const withPeer=(id,name='',peer='p1')=>row(id,(name?'<b class="tgme_widget_message_author_name">'+name+'</b>':'')+
+  body('Message '+id)).replace('data-post-id=', 'data-peer="'+peer+'" data-post-id=')
+const recent='<div class="tgme_post_discussion_header_wrap"><b class="js-header">740 comments</b>'+
+  '<a href="'+url+'">Post</a></div>'+withPeer(201,'Alice')+
+  '<div class="js-messages_more" data-before="201"></div>'+
+  '<form class="js-new_message_form"><input name="top_msg_id" value="10">'+
+  '<input name="peer" value="p1"><input name="discussion_hash" value="synthetic"></form>'+
+  '<script>TWidgetAuth.init({"api_url":"https://t.me/api/method?api_hash=offline"});</script>'
+async function direct(id,first,fragment,flags=[]){
+  const calls=[]
+  const out=await run([link(id),'--no-post',...flags],async(u,fields)=>{
+    calls.push(fields)
+    if(!fields)return first
+    return JSON.stringify({ok:true,comments_html:fragment,comments_cnt:740})
+  })
+  assert.equal(calls.length,fragment?2:1)
+  return out.posts[0].comments
+}
+test('First-page matches require an unambiguous permalink, peer and newer ID',async()=>{
+  for(const bad of [recent.replace('data-peer="p1"','data-peer="p2"'),recent.replace('data-peer="p1"',''),
+      recent.replace('tgme_widget_message_date','other'),recent.replace('value="10"','value="201"'),
+      recent.replace('</form>','<input name="peer" value="p2"></form>'),
+      recent.replace('>Post</a>','>Post</a><a href="'+url+'">Again</a>'),
+      recent.replace('></a>', '></a><a class="tgme_widget_message_date" href="'+link(201)+'"></a>')]){
+    const c=await direct(201,bad)
+    assert.equal(c.status,'error')
+    assert.doesNotMatch(JSON.stringify(c),/Message 201|synthetic/)
+  }
+})
+test('The same checks apply to older pages and focused lookup windows',async()=>{
+  for(const flags of [[],['--threads'],['--comments','all']]){
+    for(const [id,fragment] of [[8,withPeer(8)],[10,withPeer(10)],[11,withPeer(11,'','p2')],
+        [11,msg(11,'Missing peer')],[11,withPeer(11).replace('tgme_widget_message_date','other')]]){
+      const c=await direct(id,recent,fragment,flags)
+      selected(c,id,0,1)
+      assert.equal(c.status,'partial')
+      assert.deepEqual(c.items??c.threads,[])
+    }
+  }
+})
+test('Missing neighbor labels do not hide a verified target, conflicting text still fails',async()=>{
+  const fragment=withPeer(11,'Bob')+withPeer(201)
+  for(const flags of [['--fields','author'],['--meta']]){
+    const c=await direct(11,recent,fragment,flags)
+    selected(c,11,1,2)
+    assert.equal(c.items[0].author,'Bob')
+    assert.deepEqual(c.items.map(i=>i.url),[link(11)])
+    const conflict=await direct(11,recent,fragment.replace('Message 201','Different'),flags)
+    selected(conflict,11,0,1)
+  }
+})
 test('Both ways of requesting a branch preserve all descendants and exclude siblings',async()=>{
   const first=[msg(50,'Child A',9),msg(51,'Grandchild',50),msg(52,'Sibling',8),
     msg(53,'Child B',9),msg(54,'Elsewhere',2)]
