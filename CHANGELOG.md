@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 · 2026-12-26
+
+- Check both READMEs on Ubuntu with Skill Publisher 0.7.2 pinned to its release commit. Missing language links, first requests or examples now fail CI.
+- Keep the existing Node.js 20, 22 and 24 checks on Ubuntu, Windows and macOS. The reader, all seven install files and the ZIP are identical to 0.3.1.
+
 ## 0.3.1 · 2026-12-26
 
 - Switch between the [English](README.md) and [Russian](README.ru.md) guides at the top of either README.

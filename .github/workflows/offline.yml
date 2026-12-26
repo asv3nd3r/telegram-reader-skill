@@ -62,5 +62,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - name: Check both READMEs with Skill Publisher 0.7.2
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PUBLISHER_COMMIT: 39e3ace76c92a5cad143320d337b2da42764c91b
+        run: |
+          publisher="$(mktemp -d "$RUNNER_TEMP/skill-publisher.XXXXXXXX")"
+          git init -q "$publisher"
+          git -C "$publisher" fetch --no-tags --depth=1 https://github.com/asv3nd3r/skill-publisher.git "$PUBLISHER_COMMIT"
+          git -C "$publisher" checkout --detach "$PUBLISHER_COMMIT"
+          test "$(git -C "$publisher" rev-parse HEAD)" = "$PUBLISHER_COMMIT"
+          python -IB "$publisher/.agents/skills/skill-publisher/scripts/publish.py" audit . \
+            --strict --require-bilingual --repo asv3nd3r/telegram-reader-skill \
+            --client codex --asset telegram-reader-skill.zip
       - name: Verify repeatable ZIP builds
         run: python -I tools/build_zip.py --check
