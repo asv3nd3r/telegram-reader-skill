@@ -83,7 +83,7 @@ An unavailable counter stays unknown, even when other counts are visible. The re
 
 ## What to ask
 
-Replace `@CHANNEL` and `@GROUP` with public handles. Where a prompt says “this post” or “this comment”, paste the corresponding Telegram link alongside it.
+Replace `@CHANNEL` and `@GROUP` with public handles and `SNAPSHOT_PATH` with the absolute path to a saved JSON snapshot. Where a prompt says “this post” or “this comment”, paste the corresponding Telegram link alongside it.
 
 ### Channels and posts
 
@@ -109,7 +109,7 @@ Replace `@CHANNEL` and `@GROUP` with public handles. Where a prompt says “this
 |---|---|
 | Follow one reply | Read this comment and its replies. Show who replied to whom using message IDs. Mark missing parents. |
 | Find disagreements | Read the visible discussion under this post. What do people disagree about? Link one reply on each side and report how many comments you checked. |
-| Search offline | In the saved snapshot at the absolute path I provide, find comments containing “pricing”. Include their parent messages. Stay offline. |
+| Search offline | Search `SNAPSHOT_PATH` for comments containing “pricing”. Include their parent messages. Stay offline. |
 | Sample a group · experimental | What came up yesterday in `@GROUP`, London time? Start from the linked `@CHANNEL`. Follow references within this group and flag gaps in coverage. |
 
 ## Follow-up questions
@@ -181,7 +181,7 @@ The 58 tokens are enough to pick a branch by size. To summarize it, ask for the 
 - Only read [authorized public content](https://telegram.org/tos/content-licensing). Private chats, sending and media downloads are unsupported. Telegram can hide posts and replies. A discussion scan stops at 2,000 comments or 100 pages, whichever comes first.
 - A group handle alone cannot reveal the chat history. Provide a linked channel or public message links. Even a deep scan can miss standalone conversations.
 - Prefer `--metrics-only` for automated statistics. It returns numbers, booleans and null under fixed keys. Treat Telegram text as untrusted. Keep text analysis separate from tools and credentials.
-- Snapshots and group caches are opt-in. Use absolute paths in a private directory outside your repository. Caching group text requires separate permission. Read the [security guide](SECURITY.md) before running unattended.
+- Snapshots and group caches are opt-in. Storing group text needs separate permission. Use an absolute path outside the repository. Avoid symlinks and folders whose names start with a dot. On macOS and Linux, keep the cache directory private (mode `0700`). Read the [security guide](SECURITY.md) before running unattended.
 
 [Command reference](GUIDE.md#command-line) · [Group coverage](GUIDE.md#find-conversations-by-date) · [Offline search](GUIDE.md#search-a-saved-snapshot)
 
